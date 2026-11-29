@@ -11,7 +11,7 @@
   "dev": "concurrently -k -n BACKEND,FRONTEND -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
   "dev:backend": "tsx watch src/server.ts",
   "dev:frontend": "npm --prefix client run dev",
-  "build": "tsc --project tsconfig.json",
+  "build": "tsc --project tsconfig.json && npm --prefix client install && npm --prefix client run build",
   "start": "node dist/server.js",
   "typecheck": "tsc --noEmit",
   "test": "vitest run",
