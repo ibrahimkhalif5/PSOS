@@ -63,6 +63,19 @@ curl.exe http://localhost:4000/api/health
 
 The health response reports the application status and MongoDB connection state. The [`ParentSOS API` Postman collection](./postman/ParentSOS.postman_collection.json) contains the health request and is the master collection for current and future API requests.
 
+## Deploy to Railway
+
+The repository is configured as a single Railway service: `railway.json` builds both the API and React client, starts the API on Railway's assigned `PORT`, and configures `/api/health` as the health check. In production the API serves the built client and the client sends API requests to the same origin, so no `VITE_API_BASE_URL` is needed.
+
+Set these service variables in Railway before deploying:
+
+- `NODE_ENV=production`
+- `MONGODB_URI` — a reachable MongoDB Atlas connection string (allow Railway's outbound connections in the Atlas network access settings)
+- `SESSION_SECRET` — a random secret of at least 32 bytes
+- `FRONTEND_ORIGIN` — the exact HTTPS public URL Railway assigns to this service, with no trailing path (for example, `https://your-service.up.railway.app`)
+
+Registration and email verification additionally need approved `TERMS_OF_SERVICE_VERSION`, `PRIVACY_POLICY_VERSION`, and `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS`; email delivery also needs the Resend variables documented in `.env.example`. These are not required just to start the service. After deployment, open `/api/health`; it should return `status: "ok"` and `database: "connected"`.
+
 ## Email/password registration
 
 `POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires `firstName`, `lastName`, `email`, `password` (8–32 characters), `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
