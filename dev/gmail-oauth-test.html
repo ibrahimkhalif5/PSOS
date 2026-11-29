@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ParentSOS source OAuth local test</title>
+  </head>
+  <body>
+    <main>
+      <h1>Local Google source connection test</h1>
+      <p>Credentials are sent in the login request body and are not saved by this page.</p>
+      <form id="login-form">
+        <label>
+          ParentSOS email
+          <input name="email" type="email" autocomplete="username" required>
+        </label>
+        <label>
+          ParentSOS password
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <label>
+          Source
+          <select name="provider">
+            <option value="gmail">Gmail</option>
+            <option value="calendar">Google Calendar</option>
+          </select>
+        </label>
+        <button type="submit">Sign in and continue to Google</button>
+      </form>
+      <p id="status" role="status"></p>
+    </main>
+    <script>
+      const form = document.querySelector('#login-form');
+      const status = document.querySelector('#status');
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        status.textContent = 'Signing in...';
+        const values = new FormData(form);
+
+        try {
+          const response = await fetch('http://localhost:4000/api/auth/login', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: values.get('email'),
+              password: values.get('password')
+            })
+          });
+          if (!response.ok) {
+            const result = await response.json();
+            status.textContent = result.error?.message ?? 'Sign-in failed.';
+            return;
+          }
+          const authorizationPaths = new Map([
+            ['gmail', '/api/integrations/gmail/authorize'],
+            ['calendar', '/api/integrations/calendar/authorize']
+          ]);
+          const path = authorizationPaths.get(values.get('provider'));
+          if (!path) {
+            status.textContent = 'Choose a supported source.';
+            return;
+          }
+          window.location.assign(`http://localhost:4000${path}`);
+        } catch {
+          status.textContent = 'The ParentSOS API could not be reached.';
+        }
+      });
+    </script>
+  </body>
+</html>

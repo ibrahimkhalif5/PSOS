@@ -1,0 +1,2584 @@
+{
+  "info": {
+    "_postman_id": "0b75c8c8-4073-4a3e-8d74-039c2de0ee28",
+    "name": "ParentSOS API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "item": [
+        {
+          "name": "GET /api/health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns healthy backend status', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql('ok');",
+                  "  pm.expect(body.service).to.eql('parentsos-backend');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Registration",
+          "item": [
+            {
+              "name": "Register valid account",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const override = (pm.environment.get('registrationEmailOverride') || '').trim().toLowerCase();",
+                      "if (override) {",
+                      "  pm.environment.set('registrationEmail', override);",
+                      "} else {",
+                      "  pm.environment.set('registrationEmail', `parentsos.${Date.now()}@example.test`);",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns 201 Created', function () { pm.response.to.have.status(201); });",
+                      "if (pm.response.code === 201) {",
+                      "  const body = pm.response.json();",
+                      "  pm.environment.set('registeredEmail', body.data.user.email);",
+                      "  pm.test('Account is pending verification', function () { pm.expect(body.data.user.emailVerified).to.eql(false); });",
+                      "  pm.test('Password fields are not returned', function () { pm.expect(JSON.stringify(body)).not.to.include('password'); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"{{registrationEmail}}\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Duplicate email",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns a generic registration conflict', function () {",
+                      "  pm.response.to.have.status(409);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('REGISTRATION_CONFLICT');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"{{registeredEmail}}\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Invalid email",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns email validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                      "  pm.expect(pm.response.json().error.details.email).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"not-an-email\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Password shorter than eight characters",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns password validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.password).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"short-password@example.test\",\n  \"password\": \"short7!\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Missing first name",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns first-name validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.firstName).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lastName\": \"Chen\",\n  \"email\": \"missing-name@example.test\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Age confirmation false",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns age-confirmation validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.ageConfirmed).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"age-confirmation@example.test\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": false,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Terms not accepted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns Terms acceptance validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.acceptTermsOfService).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"terms-consent@example.test\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": false,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Privacy not accepted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns Privacy acceptance validation error', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.acceptPrivacyPolicy).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Maya\",\n  \"lastName\": \"Chen\",\n  \"email\": \"privacy-consent@example.test\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": false\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Email Verification",
+          "item": [
+            {
+              "name": "Resend verification email",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns generic accepted response', function () {",
+                      "  pm.response.to.have.status(202);",
+                      "  pm.expect(pm.response.json()).to.eql({ message: 'If the address is eligible, a verification email will be sent shortly.' });",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{registeredEmail}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/resend-verification"
+              }
+            },
+            {
+              "name": "Verify valid token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns verified response', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().data.emailVerified).to.eql(true);",
+                      "  const body = JSON.stringify(pm.response.json());",
+                      "  pm.expect(body).not.to.include(pm.environment.get('verificationToken'));",
+                      "  pm.expect(body).not.to.include('tokenHash');",
+                      "  pm.expect(body).not.to.include('passwordHash');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{verificationToken}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            },
+            {
+              "name": "Missing token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects missing token', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            },
+            {
+              "name": "Malformed token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects malformed token', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{malformedVerificationToken}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            },
+            {
+              "name": "Unknown token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns generic invalid-token response', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('INVALID_VERIFICATION_TOKEN');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{unknownVerificationToken}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            },
+            {
+              "name": "Expired token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns generic invalid-token response', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('INVALID_VERIFICATION_TOKEN');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{verificationToken}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            },
+            {
+              "name": "Reuse consumed token",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns generic invalid-token response', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('INVALID_VERIFICATION_TOKEN');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{verificationToken}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/verify-email"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login & Logout",
+          "item": [
+            {
+              "name": "Login - Valid Account",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Signs in with a verified account', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const body = pm.response.json();",
+                      "  pm.expect(body.data.user.email).to.eql(pm.environment.get('loginEmail').trim().toLowerCase());",
+                      "  pm.expect(body.data.user.emailVerified).to.eql(true);",
+                      "  pm.expect(body.data.user).not.to.have.property('passwordHash');",
+                      "  pm.expect(body.data.user).not.to.have.property('registrationMethod');",
+                      "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('parentsos.sid=');",
+                      "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('HttpOnly');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/login"
+              }
+            },
+            {
+              "name": "Get Current User - Authenticated",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns the authenticated safe profile', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.email).to.eql(pm.environment.get('loginEmail').trim().toLowerCase());",
+                      "  pm.expect(user).to.have.property('id');",
+                      "  pm.expect(user).to.have.property('firstName');",
+                      "  pm.expect(user).to.have.property('lastName');",
+                      "  pm.expect(user).to.have.property('emailVerified');",
+                      "  pm.expect(user).not.to.have.property('passwordHash');",
+                      "  pm.expect(user).not.to.have.property('registrationMethod');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Destroys the session and expires the cookie', function () {",
+                      "  pm.response.to.have.status(204);",
+                      "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('parentsos.sid=');",
+                      "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Expires=');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/auth/logout"
+              }
+            },
+            {
+              "name": "Get Current User - After Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects access after logout', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "Login - Invalid Password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns generic invalid credentials', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('INVALID_CREDENTIALS');",
+                      "  pm.expect(error.message).to.eql('Email or password is incorrect.');",
+                      "  pm.expect(JSON.stringify(error)).not.to.include(pm.environment.get('loginEmail'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"DefinitelyNotTheCorrectPassword-123\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/login"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Password Recovery",
+          "item": []
+        },
+        {
+          "name": "Google Sign-In",
+          "item": []
+        }
+      ]
+    },
+    {
+      "name": "User Profile",
+      "item": []
+    },
+    {
+      "name": "Household Management",
+      "item": [
+        {
+          "name": "Create Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Creates a household for the signed-in account', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const household = pm.response.json().data.household;",
+                  "  pm.expect(household.id).to.be.a('string');",
+                  "  pm.expect(household.name).to.eql('Chen Household');",
+                  "  pm.expect(household.cityProvince).to.eql('Toronto, Ontario');",
+                  "  pm.expect(household.postalCode).to.eql('M1L 0C4');",
+                  "  pm.expect(household).not.to.have.property('ownerUserId');",
+                  "  pm.environment.set('householdId', household.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Chen Household\",\n  \"cityProvince\": \"Toronto, Ontario\",\n  \"postalCode\": \"M1L 0C4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/households"
+          }
+        },
+        {
+          "name": "Get My Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the signed-in account household', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const household = pm.response.json().data.household;",
+                  "  pm.expect(household.id).to.eql(pm.environment.get('householdId'));",
+                  "  pm.expect(household.name).to.eql('Chen Household');",
+                  "  pm.expect(household).not.to.have.property('ownerUserId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/me"
+          }
+        },
+        {
+          "name": "Create Duplicate Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects a second household for the account', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('HOUSEHOLD_ALREADY_EXISTS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Chen Household\",\n  \"cityProvince\": \"Toronto, Ontario\",\n  \"postalCode\": \"M1L 0C4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/households"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Family Members",
+      "item": [
+        {
+          "name": "Add Family Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Creates a family member in the current household', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const member = pm.response.json().data.familyMember;",
+                  "  pm.expect(member.id).to.be.a('string');",
+                  "  pm.expect(member.name).to.eql('Ella');",
+                  "  pm.expect(member.nickname).to.eql('Ellie');",
+                  "  pm.expect(member.relationship).to.eql('child');",
+                  "  pm.expect(member).not.to.have.property('householdId');",
+                  "  pm.environment.set('familyMemberId', member.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ella\",\n  \"nickname\": \"Ellie\",\n  \"relationship\": \"child\",\n  \"school\": \"Maple Grove School\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        },
+        {
+          "name": "List Family Members",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lists the current household family members', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const members = pm.response.json().data.familyMembers;",
+                  "  pm.expect(members).to.be.an('array');",
+                  "  pm.expect(members.some(function (member) { return member.id === pm.environment.get('familyMemberId'); })).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        },
+        {
+          "name": "Get Family Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the selected household member', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const member = pm.response.json().data.familyMember;",
+                  "  pm.expect(member.id).to.eql(pm.environment.get('familyMemberId'));",
+                  "  pm.expect(member.name).to.eql('Ella');",
+                  "  pm.expect(member.relationship).to.eql('child');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/family-members/{{familyMemberId}}"
+          }
+        },
+        {
+          "name": "Update Family Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updates an allowed family member field', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const member = pm.response.json().data.familyMember;",
+                  "  pm.expect(member.id).to.eql(pm.environment.get('familyMemberId'));",
+                  "  pm.expect(member.nickname).to.eql('E');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nickname\": \"E\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/family-members/{{familyMemberId}}"
+          }
+        },
+        {
+          "name": "Delete Family Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deletes the selected household member', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/family-members/{{familyMemberId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Co-parent Invitations",
+      "item": [
+        {
+          "name": "Login as Owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Owner login succeeds with a verified account', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.user.email).to.eql(pm.environment.get('ownerLoginEmail').toLowerCase());",
+                  "  pm.expect(pm.response.json().data.user.emailVerified).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerLoginEmail}}\",\n  \"password\": \"{{ownerLoginPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Send Co-parent Invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Creates a pending invitation without exposing its token', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const invitation = pm.response.json().data.invitation;",
+                  "  pm.expect(invitation.status).to.eql('pending');",
+                  "  pm.expect(invitation.email).to.eql(pm.environment.get('coParentLoginEmail').toLowerCase());",
+                  "  pm.expect(invitation).not.to.have.property('token');",
+                  "  pm.expect(invitation).not.to.have.property('tokenHash');",
+                  "  pm.collectionVariables.set('householdInvitationId', invitation.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{coParentLoginEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/households/invitations"
+          }
+        },
+        {
+          "name": "List Household Invitation Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lists invitation and co-parent status without token data', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json().data;",
+                  "  pm.expect(body.invitations).to.be.an('array');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('tokenHash');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('invitationToken');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/invitations"
+          }
+        },
+        {
+          "name": "Create Duplicate Invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects a second active invitation for this household', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('HOUSEHOLD_INVITATION_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{coParentLoginEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/households/invitations"
+          }
+        },
+        {
+          "name": "Login as Co-parent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Co-parent login succeeds with a verified account', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.user.email).to.eql(pm.environment.get('coParentLoginEmail').toLowerCase());",
+                  "  pm.expect(pm.response.json().data.user.emailVerified).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{coParentLoginEmail}}\",\n  \"password\": \"{{coParentLoginPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Accept Household Invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Accepts the invitation for the signed-in verified account', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.accepted).to.eql(true);",
+                  "  pm.expect(JSON.stringify(pm.response.json())).not.to.include(pm.environment.get('invitationToken'));",
+                  "  pm.environment.unset('invitationToken');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{invitationToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/household-invitations/accept"
+          }
+        },
+        {
+          "name": "Get Shared Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Co-parent receives the existing shared household', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.household.id).to.be.a('string');",
+                  "  pm.expect(pm.response.json().data.household.name).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/me"
+          }
+        },
+        {
+          "name": "List Shared Family Members",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Co-parent can view family members in the shared household', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.familyMembers).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        },
+        {
+          "name": "Login as Owner Before Removal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Owner can sign back in to manage household access', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.user.email).to.eql(pm.environment.get('ownerLoginEmail').toLowerCase());",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerLoginEmail}}\",\n  \"password\": \"{{ownerLoginPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Remove Co-parent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Owner removes the accepted co-parent', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "  pm.expect(pm.response.text()).to.eql('');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/co-parent"
+          }
+        },
+        {
+          "name": "Login as Co-parent After Removal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Co-parent can authenticate before access revocation check', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.user.email).to.eql(pm.environment.get('coParentLoginEmail').toLowerCase());",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{coParentLoginEmail}}\",\n  \"password\": \"{{coParentLoginPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Verify Co-parent Household Access Revoked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Removed co-parent no longer has household access', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('HOUSEHOLD_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/me"
+          }
+        },
+        {
+          "name": "Verify Co-parent Family Access Revoked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Removed co-parent cannot list family members', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('HOUSEHOLD_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        },
+        {
+          "name": "Cancel Pending Invitation (optional)",
+          "description": "To verify cancellation, run this request after sending an invitation and before accepting it; expect 204. In the full main sequence the invitation has already been accepted and closed, so 409 INVITATION_NOT_PENDING is expected. To continue after cancellation, send a fresh invitation.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cancels a pending invitation, or recognizes an already closed one', function () {",
+                  "  pm.expect([204, 409]).to.include(pm.response.code);",
+                  "  if (pm.response.code === 204) {",
+                  "    pm.expect(pm.response.text()).to.eql('');",
+                  "  } else {",
+                  "    pm.expect(pm.response.json().error.code).to.eql('INVITATION_NOT_PENDING');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/households/invitations/{{householdInvitationId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Gmail Integration",
+      "item": [
+        {
+          "name": "List Gmail Connections",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns Gmail connections for the signed-in user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const connections = pm.response.json().data.connections;",
+                  "  pm.expect(connections).to.be.an('array');",
+                  "  connections.forEach(function (connection) {",
+                  "    pm.expect(connection).to.have.property('id');",
+                  "    pm.expect(connection).to.have.property('email');",
+                  "    pm.expect(connection).to.have.property('status');",
+                  "    pm.expect(connection).not.to.have.property('encryptedAccessToken');",
+                  "    pm.expect(connection).not.to.have.property('encryptedRefreshToken');",
+                  "  });",
+                  "  if (connections.length > 0) {",
+                  "    pm.collectionVariables.set('gmailConnectionId', connections[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections"
+          }
+        },
+        {
+          "name": "Get Gmail Labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns labels for the selected Gmail connection', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data.labels).to.be.an('array');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('access_token');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('refresh_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/labels"
+          }
+        },
+        {
+          "name": "Search Gmail Senders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns bounded sender metadata for the selected Gmail connection', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json().data;",
+                  "  pm.expect(body.senders).to.be.an('array');",
+                  "  body.senders.forEach(function (sender) {",
+                  "    pm.expect(sender.name).to.be.a('string');",
+                  "    pm.expect(sender.email).to.be.a('string');",
+                  "  });",
+                  "  if (body.nextPageToken) pm.expect(body.nextPageToken).to.be.a('string');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('access_token');",
+                  "  pm.expect(JSON.stringify(body)).not.to.include('refresh_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/senders?search={{gmailSenderSearchTerm}}&limit=25"
+          }
+        },
+        {
+          "name": "Search Gmail Labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns Gmail labels matching the requested name', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const labels = pm.response.json().data.labels;",
+                  "  const search = pm.collectionVariables.get('gmailLabelSearchTerm').toLowerCase();",
+                  "  pm.expect(labels).to.be.an('array');",
+                  "  labels.forEach(function (label) {",
+                  "    pm.expect(label.id).to.be.a('string');",
+                  "    pm.expect(label.name).to.be.a('string');",
+                  "    pm.expect(label.name.toLowerCase()).to.include(search);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/labels?search={{gmailLabelSearchTerm}}"
+          }
+        },
+        {
+          "name": "Save Gmail Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Saves selected Gmail senders and labels', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const preferences = pm.response.json().data.preferences;",
+                  "  pm.expect(preferences.senderEmails).to.include(pm.collectionVariables.get('gmailPreferencesTestSenderEmail').toLowerCase());",
+                  "  pm.expect(preferences.labelIds).to.include(pm.collectionVariables.get('gmailTestLabelId'));",
+                  "  pm.expect(preferences.connectionStatus).to.eql('connected');",
+                  "  pm.expect(JSON.stringify(preferences)).not.to.include('access_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [\"{{gmailPreferencesTestSenderEmail}}\"],\n  \"labelIds\": [\"{{gmailTestLabelId}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/preferences"
+          }
+        },
+        {
+          "name": "Get Gmail Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns saved Gmail monitoring preferences', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const preferences = pm.response.json().data.preferences;",
+                  "  pm.expect(preferences.senderEmails).to.be.an('array');",
+                  "  pm.expect(preferences.labelIds).to.be.an('array');",
+                  "  pm.expect(preferences.connectionStatus).to.be.oneOf(['connected', 'reconnect_required']);",
+                  "  pm.expect(JSON.stringify(preferences)).not.to.include('refresh_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/preferences"
+          }
+        },
+        {
+          "name": "Update Gmail Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updates the selected sender and label preferences', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const preferences = pm.response.json().data.preferences;",
+                  "  pm.expect(preferences.senderEmails).to.eql([pm.collectionVariables.get('gmailPreferencesUpdatedSenderEmail').toLowerCase()]);",
+                  "  pm.expect(preferences.labelIds).to.eql([pm.collectionVariables.get('gmailTestLabelId')]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [\"{{gmailPreferencesUpdatedSenderEmail}}\"],\n  \"labelIds\": [\"{{gmailTestLabelId}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/preferences"
+          }
+        },
+        {
+          "name": "Clear Gmail Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Clears all explicit Gmail monitoring sources', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const preferences = pm.response.json().data.preferences;",
+                  "  pm.expect(preferences.senderEmails).to.eql([]);",
+                  "  pm.expect(preferences.labelIds).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [],\n  \"labelIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/preferences"
+          }
+        },
+        {
+          "name": "Disconnect Gmail Connection",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Disconnects the selected Gmail connection', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "  pm.expect(pm.response.text()).to.eql('');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Google Calendar Integration",
+      "item": [
+        {
+          "name": "List Calendar Connections",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns Calendar connections for the signed-in user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const connections = pm.response.json().data.connections;",
+                  "  pm.expect(connections).to.be.an('array');",
+                  "  connections.forEach(function (connection) {",
+                  "    pm.expect(connection).to.have.property('email');",
+                  "    pm.expect(connection).to.have.property('status');",
+                  "    pm.expect(connection).to.have.property('selectedCalendarIds').that.is.an('array');",
+                  "    pm.expect(connection).not.to.have.property('encryptedAccessToken');",
+                  "    pm.expect(connection).not.to.have.property('encryptedRefreshToken');",
+                  "  });",
+                  "  const connected = connections.find(function (item) { return item.status === 'connected'; });",
+                  "  if (connected) pm.collectionVariables.set('calendarConnectionId', connected.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections"
+          }
+        },
+        {
+          "name": "List Available Calendars",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lists calendars from the selected Google account', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const calendars = pm.response.json().data.calendars;",
+                  "  pm.expect(calendars).to.be.an('array');",
+                  "  calendars.forEach(function (calendar) {",
+                  "    pm.expect(calendar.id).to.be.a('string');",
+                  "    pm.expect(calendar.summary).to.be.a('string');",
+                  "  });",
+                  "  if (calendars.length > 0) pm.collectionVariables.set('calendarId', calendars[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/calendars"
+          }
+        },
+        {
+          "name": "Get Selected Calendars",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the current Calendar selection', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.calendarIds).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/selected-calendars"
+          }
+        },
+        {
+          "name": "Select Calendars",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Saves the selected calendar IDs', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const ids = pm.response.json().data.calendarIds;",
+                  "  pm.expect(ids).to.include(pm.collectionVariables.get('calendarId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"calendarIds\": [\"{{calendarId}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/selected-calendars"
+          }
+        },
+        {
+          "name": "List Upcoming Events",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns no more than ten selected-calendar events', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const events = pm.response.json().data.events;",
+                  "  pm.expect(events).to.be.an('array').with.length.at.most(10);",
+                  "  events.forEach(function (event) {",
+                  "    pm.expect(event).to.have.property('id');",
+                  "    pm.expect(event).not.to.have.property('description');",
+                  "    pm.expect(event).not.to.have.property('location');",
+                  "    pm.expect(event).not.to.have.property('attendees');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/events?calendarId={{calendarId}}&maxResults=10"
+          }
+        },
+        {
+          "name": "Disconnect Calendar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Disconnects only the selected Calendar connection', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "  pm.expect(pm.response.text()).to.eql('');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Summary Preferences",
+      "item": [
+        {
+          "name": "Get Default Summary Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns documented summary preference defaults', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences).to.eql({",
+                  "    frequency: 'weekly',",
+                  "    deliveryTime: '18:00',",
+                  "    timeZone: 'America/Toronto',",
+                  "    weeklyDay: 'monday',",
+                  "    enabled: false",
+                  "  });",
+                  "  pm.expect(data.nextSummaryAt).to.eql(null);",
+                  "  pm.expect(data.deliverySchedulingActive).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        },
+        {
+          "name": "Save Daily Summary Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Saves enabled daily summary preferences', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences).to.eql({",
+                  "    frequency: 'daily',",
+                  "    deliveryTime: pm.variables.get('summaryDailyDeliveryTime'),",
+                  "    timeZone: pm.variables.get('summaryTimeZone'),",
+                  "    weeklyDay: null,",
+                  "    enabled: true",
+                  "  });",
+                  "  pm.expect(Date.parse(data.nextSummaryAt)).not.to.be.NaN;",
+                  "  pm.expect(data.deliverySchedulingActive).to.eql(false);",
+                  "  pm.environment.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "  pm.collectionVariables.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"frequency\": \"daily\",\n  \"deliveryTime\": \"{{summaryDailyDeliveryTime}}\",\n  \"timeZone\": \"{{summaryTimeZone}}\",\n  \"weeklyDay\": null,\n  \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        },
+        {
+          "name": "Get Saved Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the saved daily preferences', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences.frequency).to.eql('daily');",
+                  "  pm.expect(data.preferences.deliveryTime).to.eql(pm.variables.get('summaryDailyDeliveryTime'));",
+                  "  pm.expect(data.preferences.timeZone).to.eql(pm.variables.get('summaryTimeZone'));",
+                  "  pm.expect(data.preferences.weeklyDay).to.eql(null);",
+                  "  pm.expect(data.preferences.enabled).to.eql(true);",
+                  "  pm.expect(data.deliverySchedulingActive).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        },
+        {
+          "name": "Change to Weekly Summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Saves the selected weekly delivery day', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences.frequency).to.eql('weekly');",
+                  "  pm.expect(data.preferences.deliveryTime).to.eql(pm.variables.get('summaryWeeklyDeliveryTime'));",
+                  "  pm.expect(data.preferences.weeklyDay).to.eql(pm.variables.get('summaryWeeklyDay'));",
+                  "  pm.expect(data.preferences.timeZone).to.eql(pm.variables.get('summaryTimeZone'));",
+                  "  pm.expect(data.preferences.enabled).to.eql(true);",
+                  "  pm.expect(Date.parse(data.nextSummaryAt)).not.to.be.NaN;",
+                  "  pm.environment.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "  pm.collectionVariables.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"frequency\": \"weekly\",\n  \"deliveryTime\": \"{{summaryWeeklyDeliveryTime}}\",\n  \"timeZone\": \"{{summaryTimeZone}}\",\n  \"weeklyDay\": \"{{summaryWeeklyDay}}\",\n  \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        },
+        {
+          "name": "Pause Summary Delivery",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pauses delivery and removes the upcoming preview', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences.enabled).to.eql(false);",
+                  "  pm.expect(data.nextSummaryAt).to.eql(null);",
+                  "  pm.expect(data.deliverySchedulingActive).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"frequency\": \"weekly\",\n  \"deliveryTime\": \"{{summaryWeeklyDeliveryTime}}\",\n  \"timeZone\": \"{{summaryTimeZone}}\",\n  \"weeklyDay\": \"{{summaryWeeklyDay}}\",\n  \"enabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        },
+        {
+          "name": "Resume Summary Delivery",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Resumes delivery with a calculated preview only', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences.enabled).to.eql(true);",
+                  "  pm.expect(Date.parse(data.nextSummaryAt)).not.to.be.NaN;",
+                  "  pm.expect(data.deliverySchedulingActive).to.eql(false);",
+                  "  pm.environment.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "  pm.collectionVariables.set('summaryNextPreviewAt', data.nextSummaryAt);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"frequency\": \"weekly\",\n  \"deliveryTime\": \"{{summaryWeeklyDeliveryTime}}\",\n  \"timeZone\": \"{{summaryTimeZone}}\",\n  \"weeklyDay\": \"{{summaryWeeklyDay}}\",\n  \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/summary-preferences/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Get Owner Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the owner dashboard and persisted setup status', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.account.id).to.be.a('string');",
+                  "  pm.expect(data.account.displayName).to.be.a('string');",
+                  "  pm.expect(data.account.emailVerified).to.be.a('boolean');",
+                  "  pm.expect(data.account.registrationMethod).to.be.oneOf(['email_password', 'google']);",
+                  "  pm.expect(data.household.role).to.eql('owner');",
+                  "  pm.expect(data.household.familyMemberCount).to.be.a('number');",
+                  "  pm.expect(data.household.coParent.membershipStatus).to.be.oneOf(['accepted', 'removed', 'not_joined']);",
+                  "  pm.expect(data.gmail.connectedAccountCount).to.be.a('number');",
+                  "  pm.expect(data.gmail.reconnectRequiredCount).to.be.a('number');",
+                  "  pm.expect(data.gmail.connections).to.be.an('array');",
+                  "  data.gmail.connections.forEach(function (connection) {",
+                  "    pm.expect(connection.status).to.be.oneOf(['connected', 'reconnect_required']);",
+                  "  });",
+                  "  pm.expect(data.gmail.sourceSelectionComplete).to.be.a('boolean');",
+                  "  pm.expect(data.calendar.optional).to.eql(true);",
+                  "  pm.expect(data.calendar.connections).to.be.an('array');",
+                  "  pm.expect(data.summaryPreferences.deliverySchedulingActive).to.eql(false);",
+                  "  pm.expect(data.setup.complete).to.be.a('boolean');",
+                  "  pm.expect(data.setup.steps).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(data.setup.incompleteSteps).to.be.an('array');",
+                  "  pm.expect(data.sections.recentlyFound.status).to.eql('not_implemented');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/dashboard/me"
+          }
+        },
+        {
+          "name": "Get Co-parent Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the accepted co-parent shared-household dashboard', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.household.role).to.eql('coparent');",
+                  "  pm.expect(data.household.coParent.membershipStatus).to.eql('accepted');",
+                  "  pm.expect(data.household.familyMemberCount).to.be.a('number');",
+                  "  pm.expect(data.gmail.connections).to.be.an('array');",
+                  "  pm.expect(data.calendar.connections).to.be.an('array');",
+                  "  pm.expect(data.summaryPreferences).to.have.property('configured');",
+                  "  pm.expect(data.setup.steps).to.be.an('array').that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/dashboard/me"
+          }
+        },
+        {
+          "name": "Get Dashboard Without Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Dashboard rejects requests without a session', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/dashboard/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Privacy & Account Settings",
+      "item": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "gmailConnectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "gmailSenderSearchTerm",
+      "value": "school",
+      "type": "string"
+    },
+    {
+      "key": "gmailLabelSearchTerm",
+      "value": "inbox",
+      "type": "string"
+    },
+    {
+      "key": "gmailPreferencesTestSenderEmail",
+      "value": "office@school.example",
+      "type": "string"
+    },
+    {
+      "key": "gmailPreferencesUpdatedSenderEmail",
+      "value": "updates@daycare.example",
+      "type": "string"
+    },
+    {
+      "key": "gmailTestLabelId",
+      "value": "INBOX",
+      "type": "string"
+    },
+    {
+      "key": "calendarConnectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calendarId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "householdInvitationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "summaryDailyDeliveryTime",
+      "value": "08:00",
+      "type": "string"
+    },
+    {
+      "key": "summaryWeeklyDeliveryTime",
+      "value": "18:00",
+      "type": "string"
+    },
+    {
+      "key": "summaryTimeZone",
+      "value": "America/Toronto",
+      "type": "string"
+    },
+    {
+      "key": "summaryWeeklyDay",
+      "value": "sunday",
+      "type": "string"
+    },
+    {
+      "key": "summaryNextPreviewAt",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+.ps-confirm-overlay {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  background: rgba(30, 39, 38, .42);
+  backdrop-filter: blur(2px);
+  animation: ps-confirm-fade-in 160ms ease-out both;
+}
+
+.ps-confirm-dialog {
+  --ps-confirm-accent: #3c8490;
+  position: fixed;
+  z-index: 1201;
+  top: 50%;
+  left: 50%;
+  width: min(440px, calc(100vw - 32px));
+  padding: 28px;
+  border: 1px solid #e7e7e0;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(31, 47, 44, .22), 0 4px 12px rgba(31, 47, 44, .08);
+  color: #333735;
+  transform: translate(-50%, -50%);
+  animation: ps-confirm-pop-in 190ms cubic-bezier(.2,.8,.25,1) both;
+}
+
+.ps-confirm-dialog--destructive { --ps-confirm-accent: #c94f46; }
+.ps-confirm-overlay[data-state="closed"] { animation: ps-confirm-fade-out 140ms ease-in both; }
+.ps-confirm-dialog[data-state="closed"] { animation: ps-confirm-pop-out 140ms ease-in both; }
+.ps-confirm-icon { display: grid; width: 46px; height: 46px; place-items: center; margin-bottom: 17px; border-radius: 13px; color: var(--ps-confirm-accent); background: color-mix(in srgb, var(--ps-confirm-accent) 11%, white); }
+.ps-confirm-eyebrow { margin: 0 0 7px; color: var(--ps-confirm-accent); font-size: 10px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; }
+.ps-confirm-title { margin: 0; color: #303533; font-size: 21px; font-weight: 800; line-height: 1.28; letter-spacing: -.45px; }
+.ps-confirm-description { display: block; margin-top: 9px; color: #6d736e; font-size: 13px; line-height: 1.6; }
+.ps-confirm-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 25px; }
+.ps-confirm-button { display: inline-flex; min-height: 41px; align-items: center; justify-content: center; gap: 7px; padding: 0 15px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease; }
+.ps-confirm-button:active:not(:disabled) { transform: translateY(1px); }
+.ps-confirm-button:focus-visible { outline: 3px solid color-mix(in srgb, var(--ps-confirm-accent) 35%, transparent); outline-offset: 2px; }
+.ps-confirm-button--cancel { border-color: #dedfd9; background: #fff; color: #5e655f; }
+.ps-confirm-button--cancel:hover:not(:disabled) { background: #f7f8f5; border-color: #c9d7d3; }
+.ps-confirm-button--confirm { background: var(--ps-confirm-accent); color: #fff; }
+.ps-confirm-button--confirm:hover:not(:disabled) { filter: brightness(.94); }
+.ps-confirm-dialog--destructive .ps-confirm-button--confirm { background: #c94f46; }
+.ps-confirm-button:disabled { opacity: .65; cursor: wait; }
+.ps-confirm-spinner { animation: ps-confirm-spin .85s linear infinite; }
+
+@keyframes ps-confirm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ps-confirm-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ps-confirm-pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes ps-confirm-pop-out { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -48%) scale(.97); } }
+@keyframes ps-confirm-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 520px) {
+  .ps-confirm-dialog { width: calc(100vw - 28px); padding: 23px 20px 19px; border-radius: 15px; }
+  .ps-confirm-title { font-size: 19px; }
+  .ps-confirm-description { font-size: 12px; }
+  .ps-confirm-actions { margin-top: 21px; }
+  .ps-confirm-button { min-height: 42px; flex: 1; padding: 0 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-confirm-overlay,
+  .ps-confirm-dialog,
+  .ps-confirm-overlay[data-state="closed"],
+  .ps-confirm-dialog[data-state="closed"],
+  .ps-confirm-spinner { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

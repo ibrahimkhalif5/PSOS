@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>ParentSOS</title>
+  <g font-family="'Plus Jakarta Sans', Arial, Helvetica, sans-serif" font-size="14" font-weight="400" letter-spacing="-1.1">
+    <text x="32" y="43" text-anchor="middle">
+      <tspan fill="#343333">Parent</tspan><tspan fill="#3C8F9C" font-weight="500">s</tspan><tspan fill="#FECA74" font-weight="500">o</tspan><tspan fill="#CC8B64" font-weight="500">s</tspan>
+    </text>
+  </g>
+  <g fill="#343333" transform="rotate(22 55 20)">
+    <rect x="50" y="13" width="10" height="3" rx="1.5" />
+    <rect x="52" y="18" width="8" height="3" rx="1.5" />
+    <rect x="54" y="23" width="6" height="3" rx="1.5" />
+  </g>
+</svg>

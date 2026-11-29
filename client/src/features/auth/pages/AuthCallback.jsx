@@ -1,0 +1,26 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Loading } from '../../../components/common/Loading'
+import { getAuthenticatedAccount } from '../services/parentAuthService'
+import { showError } from '../../../components/ui/notifications/toastService'
+
+export default function AuthCallback() {
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let mounted = true
+    getAuthenticatedAccount().then((account) => {
+      if (mounted) navigate(account?.id ? '/parent/dashboard' : '/login', { replace: true })
+    }).catch((requestError) => {
+      if (mounted) {
+        setError(requestError.message)
+        showError('Sign-In Could Not Be Completed', requestError.message, { id: 'auth-callback-error' })
+      }
+    })
+    return () => { mounted = false }
+  }, [navigate])
+
+  if (!error) return <Loading label="Finishing sign-in" />
+  return <section className="parent-auth-unavailable"><div><h1>Sign-in wasn’t completed.</h1><p>{error}</p><a className="button" href="/login">Return to sign in</a></div></section>
+}

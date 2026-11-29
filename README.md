@@ -1,0 +1,796 @@
+# ParentSOS Backend Skeleton
+
+This repository contains the Node.js + TypeScript backend for ParentSOS, including its Express/MongoDB foundation and initial User account schema.
+
+## Starter installation guide
+
+### Prerequisites
+
+- Node.js 22.13 or newer
+- npm
+- Access to the approved MongoDB development database
+
+### Install
+
+```powershell
+git clone git@github.com:WIMTACHD202/ParentSOS.git
+cd ParentSOS
+npm install
+```
+
+### Configure environment
+
+Create a local environment file from the template:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Set `MONGODB_URI` in `.env` to the approved development MongoDB connection string. Keep `.env` private; it is ignored by Git and must never be committed.
+
+Set `SESSION_SECRET` to a random value of at least 32 bytes. Generate one locally with:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Copy the result into `.env`; do not commit or share it. `FRONTEND_ORIGIN` must be the exact frontend origin (scheme, host, and optional port, with no path). It defaults to `http://localhost:3000` outside production; set it explicitly for deployment.
+
+### Verify the setup
+
+Run the MongoDB connection check, type check, build, and tests:
+
+```powershell
+npm run db:check
+npm run typecheck
+npm run build
+npm test
+```
+
+### Run the API
+
+Start the development server:
+
+```powershell
+npm run dev
+```
+
+The API listens on `http://localhost:4000`. Verify it with:
+
+```powershell
+curl.exe http://localhost:4000/api/health
+```
+
+The health response reports the application status and MongoDB connection state. The [`ParentSOS API` Postman collection](./postman/ParentSOS.postman_collection.json) contains the health request and is the master collection for current and future API requests.
+
+## Email/password registration
+
+`POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires `firstName`, `lastName`, `email`, `password` (8–32 characters), `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
+
+The server requires `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION`. These are server-controlled, non-secret configuration values; the API does not accept policy versions from the request. If either is missing, registration returns `503` without hashing or creating an account. Synthetic versions are rejected in production.
+
+This repository does not provide approved policy versions. For local manual testing only, set clearly synthetic values in the PowerShell session before starting the API:
+
+```powershell
+$env:NODE_ENV = 'development'
+$env:TERMS_OF_SERVICE_VERSION = 'DEV-UNAPPROVED-TERMS'
+$env:PRIVACY_POLICY_VERSION = 'DEV-UNAPPROVED-PRIVACY'
+npm run db:check
+npm run dev
+```
+
+These values are test markers, not approved legal-policy versions, and must never be used in production. Registration sends a verification email when Resend is configured. If delivery fails, the account remains created and unverified, and the response remains safe; the resend endpoint can be used after its cooldown.
+
+## Email-verification token foundation
+
+The internal token service generates 32 bytes of cryptographically secure randomness, returns a URL-safe raw token only to its internal caller, and stores only a SHA-256 hash. The model excludes the hash from normal queries and serialization and declares a TTL index for asynchronous cleanup after `expiresAt`. A future redemption workflow must check `expiresAt` explicitly; MongoDB TTL deletion is not an expiration check.
+
+Token generation requires `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS` to be configured as a positive whole number. There is no default because the approved token lifetime has not been decided. Resend handles transactional delivery, and the endpoint uses a 60-second cooldown based on the latest active challenge. New challenges may coexist with earlier unexpired challenges; each is still single-use and expires according to the configured token lifetime.
+
+## Email verification API
+
+`POST http://localhost:4000/api/auth/verify-email` accepts only this JSON body:
+
+```json
+{
+  "token": "{{verificationToken}}"
+}
+```
+
+No authentication, cookie, or session is required. A successful response is `200` with:
+
+```json
+{
+  "message": "Email verified successfully.",
+  "data": {
+    "emailVerified": true
+  }
+}
+```
+
+Malformed input returns `400 VALIDATION_ERROR`. Unknown, expired, consumed, or otherwise unusable tokens share a generic `400 INVALID_VERIFICATION_TOKEN` response. Transaction/database failures return `500 EMAIL_VERIFICATION_FAILED`. No raw token or account details are returned. The verification transaction requires a MongoDB deployment that supports multi-document transactions (replica set or Atlas); there is no nontransactional fallback.
+
+`POST http://localhost:4000/api/auth/resend-verification` accepts `{"email":"person@example.com"}` with `Content-Type: application/json`. It requires no authentication. Valid requests always return `202` with the same generic message, whether the address is unknown, already verified, cooling down, or delivery fails. Invalid email input returns `400 VALIDATION_ERROR`. A resend is eligible after the 60-second cooldown if the account is still unverified.
+
+## Email login and sessions
+
+The email/password session endpoints are:
+
+| Endpoint | Success | Errors |
+| --- | --- | --- |
+| `POST /api/auth/login` | `200` with the safe user profile; sets the session cookie | `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `403 EMAIL_NOT_VERIFIED`, `500 LOGIN_FAILED` |
+| `GET /api/auth/me` | `200` with the current safe user profile | `401 UNAUTHENTICATED`, `500 CURRENT_USER_FAILED` |
+| `POST /api/auth/logout` | `204`; destroys the session and clears the cookie | `500 LOGOUT_FAILED` |
+
+Login accepts `{"email":"person@example.com","password":"..."}`. Email is normalized before lookup. Invalid credentials share one generic response; Google accounts and unverified accounts cannot use email/password login. The API does not return password hashes or authentication internals.
+
+Both login and `/me` return this safe profile shape in `data.user`:
+
+```json
+{
+  "id": "65f1a4b2c3d4e5f678901234",
+  "firstName": "Maya",
+  "lastName": "Chen",
+  "email": "maya@example.com",
+  "emailVerified": true
+}
+```
+
+Login is an unauthenticated `POST` with JSON; `/me` is a `GET` with the session cookie; logout is a `POST` with the current cookie and no request body. Logout returns an empty `204` response. Unauthenticated `/me` returns `401 UNAUTHENTICATED`. Frontend calls must use credentialed requests so the browser sends and stores the HttpOnly session cookie.
+
+Sessions use a MongoDB-backed `sessions` collection and expire after 24 hours. The `parentsos.sid` cookie is HttpOnly, host-only, and Secure/SameSite=None in production; local HTTP uses a non-Secure SameSite=Lax cookie. CORS allows only `FRONTEND_ORIGIN` and credentialed requests. Browser clients must send credentials (for example, `fetch(..., { credentials: 'include' })` or Axios `withCredentials: true`); Postman keeps the cookie automatically.
+
+Cross-site cookies may still be blocked by browser third-party-cookie policies when a Netlify frontend and separately hosted API use different sites. Both deployments must use HTTPS in production. The simplest reliable topology is a same-site custom domain for frontend and API, or a same-origin reverse proxy that forwards `/api` to the backend. No proxy or deployment configuration is implemented here. Automated tests mock the session store and do not verify live MongoDB persistence or browser cookie policy.
+
+For manual Postman verification, set `loginEmail` and `loginPassword` in the local environment to an existing verified development account, and ensure `frontendOrigin` matches `FRONTEND_ORIGIN`. Postman manages the session cookie automatically. Run **Login - Valid Account → Get Current User - Authenticated → Logout → Get Current User - After Logout**; expect `200 → 200 → 204 → 401`. The separate **Login - Invalid Password** request expects a generic `401 INVALID_CREDENTIALS`.
+
+## Household management API
+
+The household setup fields follow Slide 13: household name, city/province, and postal code are optional. `POST /api/households` requires the existing session cookie and accepts an object containing any of these fields, for example:
+
+```json
+{
+  "name": "Chen Household",
+  "cityProvince": "Toronto, Ontario",
+  "postalCode": "M1L 0C4"
+}
+```
+
+An empty object is valid. The API derives the primary account holder from the authenticated session; `ownerUserId` and other unrecognized fields are rejected. Success returns `201` with `{ "data": { "household": { "id": "...", "name": "...", "cityProvince": "...", "postalCode": "...", "createdAt": "...", "updatedAt": "..." } } }`. `400 VALIDATION_ERROR` indicates invalid fields, `401 UNAUTHENTICATED` indicates no valid session, `409 HOUSEHOLD_ALREADY_EXISTS` means the account already owns a household, and `500 HOUSEHOLD_CREATION_FAILED` indicates a server error.
+
+`GET /api/households/me` uses the session to find only the current account's household. It returns `200` with the same `data.household` shape, `401 UNAUTHENTICATED` without a session, `404 HOUSEHOLD_NOT_FOUND` before household creation, or `500 HOUSEHOLD_LOOKUP_FAILED`.
+
+The model stores a required, immutable `ownerUserId` reference to `User` and a unique index on that owner to enforce one household per account. Family members are stored in their own household-scoped collection; no family data is embedded in the household or User model. An accepted co-parent membership also grants access to the existing household; ownership remains with the primary account. The Postman requests expect **Login - Valid Account → Create Household → Get My Household → Create Duplicate Household**, producing `201 → 201 → 200 → 409`. They reuse Postman's login cookie jar. Automated tests mock persistence; live MongoDB index and duplicate-insertion behavior have not been integration-tested.
+
+## Family member API
+
+Family members are household records, not User accounts. The fields follow Slides 16–17: `name` is required; `nickname`, `relationship`, and `school` are optional. `relationship`, when supplied, accepts `child`, `partner`, `parent`, `self`, or `other`. School is optional and can be omitted. No date of birth, address, or other child profile data is collected. Names are not globally deduplicated.
+
+All family-member endpoints require the signed-in session cookie and access to a household as its owner or an accepted co-parent. The household is resolved from the session; clients must not send a `householdId` or owner ID.
+
+| Method and path | Success response |
+| --- | --- |
+| `POST /api/family-members` | `201` with `{ "data": { "familyMember": { "id": "...", "name": "...", "nickname": "...", "relationship": "child", "school": "..." } } }` |
+| `GET /api/family-members` | `200` with `{ "data": { "familyMembers": [] } }` |
+| `GET /api/family-members/:id` | `200` with `{ "data": { "familyMember": { ... } } }` |
+| `PATCH /api/family-members/:id` | `200` with the updated `data.familyMember` |
+| `DELETE /api/family-members/:id` | `204` with no response body |
+
+The `201` create response and `200` single-member responses use:
+
+```json
+{
+  "data": {
+    "familyMember": {
+      "id": "65f1a4b2c3d4e5f678901242",
+      "name": "Ella",
+      "nickname": "Ellie",
+      "relationship": "child",
+      "school": "Maple Grove School",
+      "createdAt": "2026-11-25T12:00:00.000Z",
+      "updatedAt": "2026-11-25T12:00:00.000Z"
+    }
+  }
+}
+```
+
+Create request example:
+
+```json
+{
+  "name": "Ella",
+  "nickname": "Ellie",
+  "relationship": "child",
+  "school": "Maple Grove School"
+}
+```
+
+`GET /api/family-members` returns `{ "data": { "familyMembers": [ ... ] } }`, with each array item using the same member fields shown above. `PATCH /api/family-members/:id` accepts only supplied fields, for example `{"nickname":"E"}`; `null` clears optional `nickname`, `relationship`, or `school`. Invalid input returns `400 VALIDATION_ERROR`; missing authentication returns `401 UNAUTHENTICATED`; an account without a household returns `404 HOUSEHOLD_NOT_FOUND`. Missing, invalid, or inaccessible member IDs share `404 FAMILY_MEMBER_NOT_FOUND`, preventing cross-household disclosure. Server failures return `500` with `FAMILY_MEMBER_CREATION_FAILED`, `FAMILY_MEMBERS_LIST_FAILED`, `FAMILY_MEMBER_LOOKUP_FAILED`, `FAMILY_MEMBER_UPDATE_FAILED`, or `FAMILY_MEMBER_DELETION_FAILED` for the corresponding operation.
+
+The Postman sequence is **Login → (if needed, Create Household) → Add Family Member → List Family Members → Get Family Member → Update Family Member → Delete Family Member**. Postman captures the created ID in `familyMemberId` and uses the login cookie automatically.
+
+## Co-parent invitations and shared household access
+
+The primary account remains the household owner. The owner may invite one additional adult; invitation expiry is seven days. The invitation stores only a SHA-256 token hash and is single-use. The invited adult must sign in to their own verified account, and the account email must exactly match the invited address. A new invitee can use the existing registration and email-verification APIs before signing in. Sending an email alone does not grant household access.
+
+The accepted co-parent can retrieve the same `GET /api/households/me` response and use all Family Member CRUD endpoints. The owner alone can invite/cancel invitations or remove the co-parent. One adult account may own or belong to at most one household. Pending, expired, cancelled, closed, and removed records do not grant access. Household ownership is unchanged, and there is no household deletion endpoint. Gmail and Calendar connections remain private to each User.
+
+| Method and path | Success | Main errors |
+| --- | --- | --- |
+| `POST /api/households/invitations` | `201` with safe pending invitation metadata | `400 VALIDATION_ERROR` / `SELF_INVITATION_NOT_ALLOWED`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED` / `ORIGIN_NOT_ALLOWED`, `404 HOUSEHOLD_NOT_FOUND`, `409 HOUSEHOLD_INVITATION_CONFLICT`, `503 INVITATION_EMAIL_UNAVAILABLE` |
+| `GET /api/households/invitations` | `200` with invitation history and current/last co-parent status; never includes token or hash | `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`, `404 HOUSEHOLD_NOT_FOUND` |
+| `POST /api/household-invitations/accept` | `200` with `{ "data": { "accepted": true } }` | `400 VALIDATION_ERROR` / `INVALID_INVITATION_TOKEN`, `401 UNAUTHENTICATED`, `403 EMAIL_NOT_VERIFIED` / `INVITATION_EMAIL_MISMATCH` / `ORIGIN_NOT_ALLOWED`, `409 HOUSEHOLD_MEMBERSHIP_CONFLICT` |
+| `DELETE /api/households/invitations/:id` | `204`; cancels a pending invitation | `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED` / `ORIGIN_NOT_ALLOWED`, `404 HOUSEHOLD_INVITATION_NOT_FOUND`, `409 INVITATION_NOT_PENDING` |
+| `DELETE /api/households/co-parent` | `204`; removes the accepted co-parent | `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED` / `ORIGIN_NOT_ALLOWED`, `404 COPARENT_NOT_FOUND` |
+
+Invitation creation accepts `{"email":"adult@example.test"}`. Acceptance accepts only `{"token":"<token>"}` and identifies the account from the session, never a client-supplied user ID. All endpoints use the existing `parentsos.sid` HttpOnly session cookie; browser requests must include credentials. State-changing endpoints require the authorized frontend origin. Removing a co-parent marks their membership removed, closes the accepted invitation, and the shared-household resolver checks accepted membership on every protected request.
+
+Example create response:
+
+```json
+{
+  "data": {
+    "invitation": {
+      "id": "65f1a4b2c3d4e5f678901242",
+      "email": "adult@example.test",
+      "status": "pending",
+      "createdAt": "2026-11-25T12:00:00.000Z",
+      "expiresAt": "2026-12-02T12:00:00.000Z"
+    }
+  }
+}
+```
+
+The owner status endpoint returns `{ "data": { "invitations": [ ... ], "coParent": null } }`. Invitation items contain the same safe metadata as above, with optional `acceptedAt`; a past membership is represented by `coParent` with status `removed`. The co-parent status is `accepted` or `removed` and contains the account's ID, email, first/last name, `acceptedAt`, and `removedAt`. Invitation lifecycle statuses are `pending`, `accepted`, `cancelled`, `expired`, and `closed`. The token and token hash are never included. Other server failures return operation-specific `500` codes: `HOUSEHOLD_INVITATION_FAILED`, `HOUSEHOLD_INVITATIONS_LOOKUP_FAILED`, `HOUSEHOLD_INVITATION_ACCEPTANCE_FAILED`, `HOUSEHOLD_INVITATION_CANCELLATION_FAILED`, or `COPARENT_REMOVAL_FAILED`.
+
+Set `FRONTEND_INVITATION_URL` in the private `.env` to the frontend acceptance page, for example `http://localhost:3000/accept-invitation` locally; production requires HTTPS. Resend uses the existing `RESEND_API_KEY` and `EMAIL_FROM`. The invitation link carries its one-time token in the URL fragment (`#token=...`), not the query string, so browsers do not send it to the frontend server in the HTTP request. The frontend should read and clear the fragment, then submit the token in the JSON body to the accept endpoint. No frontend page is implemented here.
+
+### Two-account Postman verification
+
+Set the blank `ownerLoginEmail`, `ownerLoginPassword`, `coParentLoginEmail`, and `coParentLoginPassword` values in a private local Postman environment to two verified accounts; the co-parent account must not already own or belong to another household. Do not save real values in the tracked environment, export/share the filled environment, or commit credentials. Ensure the owner already has a household, and configure Resend to deliver to an inbox you control.
+
+Run **Login as Owner → Send Co-parent Invitation → (optional) Create Duplicate Invitation → List Household Invitation Status → Login as Co-parent → Accept Household Invitation → Get Shared Household → List Shared Family Members → Login as Owner Before Removal → Remove Co-parent → Login as Co-parent After Removal → Verify Co-parent Household Access Revoked → Verify Co-parent Family Access Revoked**. Postman keeps the session cookie automatically; each login switches the cookie to that adult's own session. To accept, copy the token after `#token=` in the invitation email into the private `invitationToken` environment value. The successful Postman test clears that value. Do not paste the token into chat or a tracked file.
+
+To test cancellation instead, send an invitation and run **Cancel Pending Invitation** before accepting it; the token then becomes invalid. Send a new invitation to continue the acceptance test. Automated tests use mocked persistence and do not send email or write to MongoDB.
+
+### Development-only invitation token issuer
+
+When Resend cannot deliver to a test address, issue a pending invitation directly in an approved development database without sending email. The CLI requires `NODE_ENV=development`, an interactive terminal, and typing `CONFIRM` at the database prompt. It verifies the owner's account and household and reuses the normal invitation service for eligibility checks, seven-day expiry, secure token generation, and hash-only persistence. The raw token is printed once after database disconnection; it is never returned by an API, sent to Resend, stored, or logged. Acceptance still requires the matching verified co-parent account and authenticated session.
+
+In PowerShell, set the local development database configuration in `.env`, then run this command with the actual email addresses of the existing household owner and invited account:
+
+```powershell
+$env:NODE_ENV = 'development'
+npm run households:issue-invitation -- --owner-email "owner@example.test" --invited-email "coparent@example.test"
+```
+
+Confirm that the configured MongoDB database is disposable or explicitly approved for development by typing `CONFIRM`. Copy the printed token into the **local** Postman environment's `invitationToken` value only; do not save/export the filled environment or change the tracked blank placeholder. Then run **Login as Co-parent → Accept Household Invitation → Get Shared Household → List Shared Family Members → Login as Owner Before Removal → Remove Co-parent → Login as Co-parent After Removal → Verify Co-parent Household Access Revoked → Verify Co-parent Family Access Revoked**. Skip **Send Co-parent Invitation** in this flow because the CLI already created the pending invitation. The acceptance request clears the local token after success.
+
+### Resend setup
+
+1. Create a Resend account, add a domain you control in the [Resend Domains dashboard](https://resend.com/domains), and publish the DNS records Resend provides until the domain is verified.
+2. Create an API key in the [Resend API Keys dashboard](https://resend.com/api-keys). Set `RESEND_API_KEY` in the ignored local `.env`; do not commit or share it.
+3. Set `EMAIL_FROM` to a sender address on the verified domain, such as `ParentSOS <no-reply@mail.your-domain.example>`.
+4. Set `FRONTEND_VERIFICATION_URL` to the frontend verification page. The backend adds the raw token as a `token` query parameter. Set `FRONTEND_INVITATION_URL` to the frontend invitation-acceptance page; the backend adds the invitation token as a URL fragment. Production URLs must use HTTPS. Each page must submit its token to the corresponding existing endpoint.
+5. Configure `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS` and the existing registration policy versions. Email provider configuration is checked when sending, not at server startup.
+
+### Local Postman testing
+
+Manual verification is required; automated tests do not connect to MongoDB or Resend. Configure `.env` for an approved development/disposable database, Resend, the frontend URL, and the existing registration consent versions. In a PowerShell session, configure a clearly synthetic test lifetime (not an approved production duration), then check the database and start the backend:
+
+```powershell
+$env:NODE_ENV = 'development'
+$env:EMAIL_VERIFICATION_TOKEN_TTL_SECONDS = '900'
+npm run db:check
+npm run dev
+```
+
+Import the master collection and local environment. To receive a real email, set the local `registrationEmailOverride` variable to a fresh address in an inbox you control and use a sender domain verified in your Resend account. The “Register valid account” prerequest uses this override when set; otherwise, it keeps generating a synthetic `.test` address. Registration stores the chosen address in `registeredEmail` and sends the first verification message automatically.
+
+To test resend, wait at least 60 seconds after registration, then send **Authentication > Email Verification > Resend verification email**. The Postman test checks the generic `202` response; it does not assert delivery. Check the recipient inbox and spam folder. For verification through Postman, copy the `token` query value from the email link into the local `verificationToken` variable, then send “Verify valid token.” The frontend page must perform this same API call when a user opens the link.
+
+“Reuse consumed token” should be sent after successful verification. “Unknown token,” “Malformed token,” and “Missing token” exercise generic errors and request validation. To test expiration, use an unverified account and wait longer than its configured token lifetime before sending “Expired token.” Do not run these state-changing requests as a collection-wide automatic sequence.
+
+The guarded CLI token issuer remains available only for synthetic `.test` accounts without an unexpired challenge. It can be used after a previous challenge expires if delivery is unavailable; it requires `NODE_ENV=development` and interactive confirmation that the database is disposable or approved. It prints a raw token once. Never save a token in a shared/exported environment, source control, or logs.
+
+For Compass verification, inspect the synthetic account in `users` and its token document in `emailverificationtokens`: after success, `emailVerifiedAt` and `consumedAt` should be timestamps; `tokenHash` should remain a hash. TTL cleanup is asynchronous, so an expired record may disappear later. Never include a raw token or full token hash in screenshots or shared reports.
+
+## Gmail connection
+
+Gmail connection is a separate, authenticated OAuth flow, not Google Sign-In. Each connection belongs to one ParentSOS `User`; one Google mailbox can be connected only once, and one ParentSOS user can connect multiple Gmail addresses. The Gmail flow requests only `https://www.googleapis.com/auth/gmail.readonly`. It stores access and refresh tokens encrypted with AES-256-GCM and never returns them. It does not read message bodies or attachments.
+
+Configure these values in the ignored local `.env`:
+
+| Variable | Value |
+| --- | --- |
+| `GOOGLE_OAUTH_CLIENT_ID` | OAuth 2.0 Web application client ID |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth 2.0 Web application client secret |
+| `GOOGLE_OAUTH_CALLBACK_URL` | `http://localhost:4000/api/integrations/gmail/callback` locally; use the registered HTTPS URL in deployment |
+| `GOOGLE_CALENDAR_OAUTH_CALLBACK_URL` | `http://localhost:4000/api/integrations/calendar/callback` locally; this is separate from the Gmail callback |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | Base64url-encoded random 32-byte key; generate locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` |
+
+Google configuration is validated only when that provider is used, so missing credentials do not stop the existing API or health endpoint. Keep the shared encryption key stable and private; losing or changing it makes stored credentials undecryptable and affected accounts must reconnect.
+
+### Google Cloud setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), select project `parentsos-515017` and confirm both the Gmail API and Google Calendar API are enabled.
+2. Open **Google Auth Platform > Branding** and configure the app name and support details. Under **Audience**, choose **External** and keep the app in **Testing** while developing.
+3. Under **Audience > Test users**, add the designated Gmail test account that will complete the consent flow.
+4. Under **Data Access**, add `https://www.googleapis.com/auth/gmail.readonly` for Gmail, plus these Calendar read/identity scopes for Calendar: `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, `https://www.googleapis.com/auth/calendar.events.readonly`, and `https://www.googleapis.com/auth/userinfo.email`. The app requests no Calendar write scope.
+5. Under **Clients**, create an **OAuth client ID** of type **Web application**. Add both exact backend callback URLs to **Authorized redirect URIs**: `http://localhost:4000/api/integrations/gmail/callback` and `http://localhost:4000/api/integrations/calendar/callback`. Use their registered HTTPS equivalents in deployment. No browser-origin client or JavaScript secret is needed.
+6. Put the client ID, secret, both callback URLs, and generated encryption key in local `.env`. Never paste secrets into chat or commit them. Restart the backend after changing the environment.
+
+Google testing-mode refresh tokens for external apps can expire after seven days when using Gmail scopes; expect to reconnect the test account if that occurs. Production consent-screen verification and credential deployment are not implemented here.
+
+### Local browser verification
+
+The local test page is a development-only helper served on `localhost`; it is not part of the production Express app. Keep the backend running with `npm run dev`, then in a second PowerShell window run:
+
+```powershell
+node scripts/serve-gmail-oauth-test.mjs
+```
+
+Open `http://localhost:3000`, enter a verified ParentSOS test account and its password, choose **Gmail** or **Google Calendar**, then select **Sign in and continue to Google**. The page sends credentials only in the JSON login body; it does not put credentials or cookies in URLs or save them. The browser stores the HttpOnly session cookie, redirects through Google consent/account selection, and returns to a safe connection summary. To inspect connections in that same browser, open `http://localhost:4000/api/integrations/gmail/connections` or `http://localhost:4000/api/integrations/calendar/connections`. Each callback requires the same browser session that started its OAuth flow.
+
+This helper expects `FRONTEND_ORIGIN=http://localhost:3000`. For production, separately hosted sites may encounter browser third-party-cookie restrictions; see the session guidance above and use a same-site custom domain or same-origin reverse proxy.
+
+### Gmail API contract
+
+All operations except the callback require the authenticated ParentSOS session cookie (`parentsos.sid`). Login with `POST /api/auth/login` first. The callback is a browser navigation from Google and validates a short-lived, single-use state bound to that same server-side session.
+
+| Method and path | Success | Errors |
+| --- | --- | --- |
+| `GET /api/integrations/gmail/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`, `500 GMAIL_AUTHORIZATION_FAILED` |
+| `GET /api/integrations/gmail/callback` | `200` with safe `data.connection` metadata | `400 INVALID_OAUTH_STATE`, `400 GMAIL_AUTHORIZATION_CANCELLED`, `400 GMAIL_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 GMAIL_OAUTH_FAILED`, `502 GMAIL_OAUTH_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/gmail/connections` | `200` with `{ "data": { "connections": [...] } }` | `401 UNAUTHENTICATED`, `500 GMAIL_CONNECTIONS_FAILED` |
+| `GET /api/integrations/gmail/connections/:id/labels?search=inbox` | `200` with matching label metadata | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
+| `DELETE /api/integrations/gmail/connections/:id` | `204`; attempts Google revocation and always removes the local connection | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_DISCONNECT_FAILED` |
+
+Connection summaries contain `id`, `email`, `status` (`connected` or `reconnect_required`), `createdAt`, and `updatedAt`. The list request in the master Postman collection captures the first connection ID into a collection variable for the labels and disconnect requests. OAuth consent itself must be completed in a browser, not by pasting a code into Postman. Postman has its own cookie jar: run **Login - Valid Account** there before **List Gmail Connections → Get Gmail Labels → Disconnect Gmail Connection**. This accesses the same account data but does not share the browser cookie.
+
+Expired or revoked authorization detected during Gmail API calls marks the connection `reconnect_required`; start the browser authorization flow again to restore access. Disconnect removes local access even if Google revocation is unavailable. Tests mock Google and persistence; live OAuth requires the Google credentials and test user above.
+
+### Gmail sender discovery and monitoring preferences
+
+These APIs use the session cookie `parentsos.sid` and resolve the Gmail connection using both its ID and the signed-in User ID. Household or co-parent access does not grant access to another adult's Gmail connection. Sender discovery fetches at most 25 messages per request by default (maximum 50), and requests only `metadata` with the `From` header. It locally filters sender display names and normalized addresses case-insensitively, then deduplicates by normalized email. Search is limited to each bounded recent-message page; it is not Gmail-wide exhaustive substring search. Use `nextPageToken` as the `pageToken` query value to continue through older messages. Deleted messages during a page scan are skipped. Message bodies and attachments are not retrieved or stored.
+
+| Method and path | Success | Main errors |
+| --- | --- | --- |
+| `GET /api/integrations/gmail/connections/:id/senders?search=school&limit=25` | `200` with `{ "data": { "senders": [{ "name": "School Office", "email": "office@school.example" }], "nextPageToken": "..." } }` | `400 VALIDATION_ERROR` / `INVALID_GMAIL_PAGE_TOKEN`, `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_SENDERS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`; unexpected database failures can return `500 GMAIL_SENDERS_FAILED` |
+| `GET /api/integrations/gmail/connections/:id/labels?search=inbox` | `200` with matching existing label metadata; an empty search returns all available labels | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/gmail/connections/:id/preferences` | `200` with `{ "data": { "preferences": { "senderEmails": [], "labelIds": [], "connectionStatus": "connected" } } }` | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_PREFERENCES_FAILED` |
+| `PUT /api/integrations/gmail/connections/:id/preferences` | `200` with saved `data.preferences` | `400 VALIDATION_ERROR` / `INVALID_GMAIL_LABEL_IDS`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`, `500 GMAIL_PREFERENCES_FAILED` |
+
+Preference updates replace both arrays and accept empty arrays to clear a selection. Sender emails are normalized to lowercase and duplicates removed; label IDs must be valid IDs returned by that connected Gmail account. If authorization is expired, existing preferences remain available from GET. A PUT with selected label IDs requires Gmail access to validate them and returns `409 GMAIL_RECONNECT_REQUIRED` when reconnect is needed; a PUT with `labelIds: []` can still explicitly clear/update preferences without contacting Gmail. Reconnection changes only connection status and does not erase preferences.
+
+Example PUT body:
+
+```json
+{
+  "senderEmails": [
+    "office@school.example",
+    "updates@daycare.example"
+  ],
+  "labelIds": ["INBOX", "Label_123"]
+}
+```
+
+For future monitoring, sender and label selection use **union** semantics: a message is eligible when its normalized sender is selected **or** it has at least one selected label. Empty sender and label arrays match nothing and never mean “monitor the whole inbox.” This feature only saves preferences; it does not monitor messages or retrieve their content.
+
+The Postman sequence is **Authentication → Login - Valid Account → Gmail Integration → List Gmail Connections → Get Gmail Labels → Search Gmail Senders → Search Gmail Labels → Save Gmail Preferences → Get Gmail Preferences → Update Gmail Preferences → Clear Gmail Preferences**. The first request captures `gmailConnectionId`; use a connected account and the Postman cookie jar. `INBOX` and the `.example` sender addresses in the requests are synthetic. Clear preferences before disconnecting if you want to preserve the account for future testing.
+
+Frontend handoff: use sender search with optional `search`, bounded `limit`, and continuation `pageToken`; render `name`/`email` and allow manual sender entry. Search labels with `search`, render matching `id`/`name`, and let users select multiple items. Load saved chips/selections from GET and save the complete arrays through PUT. Show empty results distinctly from errors; on `409 GMAIL_RECONNECT_REQUIRED`, preserve locally displayed selections and prompt the user to reconnect before selecting labels. `429 GMAIL_RATE_LIMITED` is retryable. No tokens or message content are returned.
+
+## Summary preferences
+
+Each signed-in ParentSOS User—including a co-parent—has independent summary settings. Preferences are stored against the session user, not the household, and do not require a Gmail connection. `GET /api/summary-preferences/me` returns the saved values or defaults without creating a record; `PUT /api/summary-preferences/me` replaces all settings. Both use the existing `parentsos.sid` session, and PUT also validates the request origin.
+
+The demo's Slide 26 illustrates a weekly Monday 6 PM summary in `America/Toronto`, but explicitly says default frequency/time and pause rules need client confirmation. Until confirmed, the API uses these conservative defaults: weekly, Monday, 18:00, `America/Toronto`, and paused (`enabled: false`) to avoid implying that delivery is active. The weekly day is required for weekly settings and is `null` for daily settings. These are implementation assumptions, not confirmed product defaults.
+
+| Method and path | Success | Main errors |
+| --- | --- | --- |
+| `GET /api/summary-preferences/me` | `200` with saved settings or defaults, calculated `nextSummaryAt` (or `null`), and `deliverySchedulingActive: false` | `401 UNAUTHENTICATED`, `500 SUMMARY_PREFERENCES_LOOKUP_FAILED` |
+| `PUT /api/summary-preferences/me` | `200` with the saved settings and updated preview | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `500 SUMMARY_PREFERENCES_UPDATE_FAILED` |
+
+Example PUT body:
+
+```json
+{
+  "frequency": "weekly",
+  "deliveryTime": "18:00",
+  "timeZone": "America/Toronto",
+  "weeklyDay": "sunday",
+  "enabled": true
+}
+```
+
+`deliveryTime` uses 24-hour `HH:mm`, `timeZone` must be accepted by the runtime's IANA time-zone database, and `frequency` is `daily` or `weekly`. The response shape is `{ "data": { "preferences": { ... }, "nextSummaryAt": "2026-11-29T23:00:00.000Z", "deliverySchedulingActive": false } }`. `nextSummaryAt` is the next future occurrence converted to UTC; the selected time and weekday are interpreted in the selected zone, including daylight-saving changes. If a spring-forward gap makes the chosen local time nonexistent, the preview advances to the first valid local minute; if a fall-back time occurs twice, it uses the earlier occurrence and does not preview the repeated time a second time. Paused preferences have no next preview.
+
+The date is a calculated preview only. `deliverySchedulingActive` remains false: there are no background jobs and no summary emails are sent by this feature. The master Postman **Summary Preferences** folder contains default retrieval, daily save/get, weekly update, pause, and resume requests; run them after **Authentication → Login - Valid Account**. The first request expects an account with no saved preference record. Postman reuses its login session cookie. The local environment and collection provide synthetic delivery-time, weekday, and time-zone variables; preview requests capture the calculated value in `summaryNextPreviewAt`.
+
+Frontend handoff: GET the current settings to initialize daily/weekly selection, time picker, weekday (weekly only), time-zone control, and enabled/pause toggle. Submit the full preference object with PUT. Use `nextSummaryAt` for the preview in the selected time zone; when it is `null`, show no upcoming summary. Do not describe the preview as an active scheduled job while `deliverySchedulingActive` is false.
+
+## Dashboard API
+
+`GET /api/dashboard/me` requires the existing `parentsos.sid` session and returns `{ "data": { ...dashboard } }`. It reads only the signed-in User's account, Gmail, Calendar, and summary settings. Household access and family-member counts use the existing owner/accepted-co-parent rules. A user without a household still receives `200` with `household.id`, `name`, and `role` set to `null` and a family-member count of zero. It does not call Google APIs or create dashboard data. Missing session returns `401 UNAUTHENTICATED`; a missing account for a stale session returns the same code; database errors return `500 DASHBOARD_LOOKUP_FAILED`.
+
+The stable response shape is:
+
+```json
+{
+  "data": {
+    "account": {
+      "id": "65f1a4b2c3d4e5f678901234",
+      "displayName": "Maya Chen",
+      "email": "maya@example.test",
+      "emailVerified": true,
+      "registrationMethod": "email_password"
+    },
+    "household": {
+      "id": "65f1a4b2c3d4e5f678901236",
+      "name": "Chen Household",
+      "role": "owner",
+      "familyMemberCount": 2,
+      "coParent": {
+        "membershipStatus": "accepted",
+        "latestInvitation": {
+          "id": "65f1a4b2c3d4e5f678901237",
+          "status": "accepted",
+          "expiresAt": "2026-12-01T12:00:00.000Z"
+        }
+      }
+    },
+    "gmail": {
+      "connectedAccountCount": 1,
+      "reconnectRequiredCount": 0,
+      "connections": [
+        { "id": "65f1a4b2c3d4e5f678901238", "status": "connected" }
+      ],
+      "selectedSenderCount": 2,
+      "selectedLabelCount": 1,
+      "sourceSelectionComplete": true,
+      "sourceSelectionStatus": "complete"
+    },
+    "calendar": {
+      "optional": true,
+      "connectedAccountCount": 1,
+      "reconnectRequiredCount": 0,
+      "connections": [
+        {
+          "id": "65f1a4b2c3d4e5f678901239",
+          "status": "connected",
+          "selectedCalendarCount": 1
+        }
+      ],
+      "selectedCalendarCount": 1,
+      "setupStatus": "connected"
+    },
+    "summaryPreferences": {
+      "frequency": "weekly",
+      "deliveryTime": "18:00",
+      "timeZone": "America/Toronto",
+      "weeklyDay": "monday",
+      "enabled": true,
+      "configured": true,
+      "nextSummaryAt": "2026-11-30T23:00:00.000Z",
+      "deliverySchedulingActive": false
+    },
+    "setup": {
+      "complete": true,
+      "steps": [
+        {
+          "id": "account",
+          "title": "ParentSOS account",
+          "status": "complete",
+          "required": true,
+          "actionable": false,
+          "navigationId": "account-settings"
+        },
+        {
+          "id": "household",
+          "title": "Create or join a household",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "household-settings"
+        },
+        {
+          "id": "family-members",
+          "title": "Add family members",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "family-members"
+        },
+        {
+          "id": "gmail-connection",
+          "title": "Connect Gmail",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "gmail-sources",
+          "title": "Select Gmail sources",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "gmail-source-selection"
+        },
+        {
+          "id": "calendar-connection",
+          "title": "Connect and select calendars",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "summary-preferences",
+          "title": "Choose summary preferences",
+          "status": "complete",
+          "required": false,
+          "actionable": true,
+          "navigationId": "summary-preferences"
+        }
+      ],
+      "incompleteSteps": []
+    },
+    "sections": {
+      "recentlyFound": { "status": "not_implemented", "items": [] },
+      "needsAttention": { "status": "not_implemented", "items": [] },
+      "suggestedActions": { "status": "not_implemented", "items": [] },
+      "recentSummaries": { "status": "not_implemented", "items": [] }
+    }
+  }
+}
+```
+
+An incomplete new-user response keeps the same top-level contract; only the account step is required by Slide 27, so setup remains complete while optional next steps are listed:
+
+```json
+{
+  "data": {
+    "account": {
+      "id": "65f1a4b2c3d4e5f678901240",
+      "displayName": "Jordan Lee",
+      "email": "jordan@example.test",
+      "emailVerified": true,
+      "registrationMethod": "email_password"
+    },
+    "household": {
+      "id": null,
+      "name": null,
+      "role": null,
+      "familyMemberCount": 0,
+      "coParent": null
+    },
+    "gmail": {
+      "connectedAccountCount": 0,
+      "reconnectRequiredCount": 0,
+      "connections": [],
+      "selectedSenderCount": 0,
+      "selectedLabelCount": 0,
+      "sourceSelectionComplete": false,
+      "sourceSelectionStatus": "not_connected"
+    },
+    "calendar": {
+      "optional": true,
+      "connectedAccountCount": 0,
+      "reconnectRequiredCount": 0,
+      "connections": [],
+      "selectedCalendarCount": 0,
+      "setupStatus": "not_connected"
+    },
+    "summaryPreferences": {
+      "frequency": "weekly",
+      "deliveryTime": "18:00",
+      "timeZone": "America/Toronto",
+      "weeklyDay": "monday",
+      "enabled": false,
+      "configured": false,
+      "nextSummaryAt": null,
+      "deliverySchedulingActive": false
+    },
+    "setup": {
+      "complete": true,
+      "steps": [
+        {
+          "id": "account",
+          "title": "ParentSOS account",
+          "status": "complete",
+          "required": true,
+          "actionable": false,
+          "navigationId": "account-settings"
+        },
+        {
+          "id": "household",
+          "title": "Create or join a household",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "household-settings"
+        },
+        {
+          "id": "family-members",
+          "title": "Add family members",
+          "status": "not_started",
+          "required": false,
+          "actionable": false,
+          "navigationId": "family-members"
+        },
+        {
+          "id": "gmail-connection",
+          "title": "Connect Gmail",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "gmail-sources",
+          "title": "Select Gmail sources",
+          "status": "not_started",
+          "required": false,
+          "actionable": false,
+          "navigationId": "gmail-source-selection"
+        },
+        {
+          "id": "calendar-connection",
+          "title": "Connect and select calendars",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "summary-preferences",
+          "title": "Choose summary preferences",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "summary-preferences"
+        }
+      ],
+      "incompleteSteps": [
+        {
+          "id": "household",
+          "title": "Create or join a household",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "household-settings"
+        },
+        {
+          "id": "gmail-connection",
+          "title": "Connect Gmail",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "calendar-connection",
+          "title": "Connect and select calendars",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "connected-accounts"
+        },
+        {
+          "id": "summary-preferences",
+          "title": "Choose summary preferences",
+          "status": "not_started",
+          "required": false,
+          "actionable": true,
+          "navigationId": "summary-preferences"
+        }
+      ]
+    },
+    "sections": {
+      "recentlyFound": { "status": "not_implemented", "items": [] },
+      "needsAttention": { "status": "not_implemented", "items": [] },
+      "suggestedActions": { "status": "not_implemented", "items": [] },
+      "recentSummaries": { "status": "not_implemented", "items": [] }
+    }
+  }
+}
+```
+
+Setup rules follow the demo: a verified account is the only required step; household, family members, Gmail sources, Calendar, and summary settings are optional. No completion percentage is calculated. `setup.steps` is the complete step list; `setup.incompleteSteps` contains up to five actionable incomplete steps in stable priority order. IDs and `navigationId` values are frontend navigation keys, not backend URLs. Gmail source selection is complete only when every currently connected Gmail account has at least one selected sender or label; reconnect-required connections remain separately visible. Sender/label totals count selections per connection, so the same address selected on two accounts counts twice. Calendar is optional; its `setupStatus` distinguishes `connected`, `selection_incomplete`, `reconnect_required`, and `not_connected`. Summary defaults do not count as configured until the user saves them.
+
+Owners receive their latest co-parent membership and invitation status without invitation email addresses or tokens. Accepted co-parents see the shared household and family-member count, but not owner invitation details. Removed or pending co-parents receive a household object with null ID/name/role, zero members, and no co-parent details. Gmail/Calendar connection arrays and summary preferences are always filtered to the authenticated user. Connection arrays contain only IDs, statuses, and selected counts; token data is never read for dashboard responses.
+
+The demo's Recently Found, Needs Attention, Suggested Actions, and Recent Summaries sections do not yet have ingestion/action data. They are returned with `status: "not_implemented"` and empty `items`, not as a claim that no items were found. The dashboard reads MongoDB only and does not call Google, generate summaries, or schedule delivery.
+
+The Postman sequence is **Authentication → Login & Logout → Login - Valid Account → Dashboard → Get Owner Dashboard**. For the co-parent request, use **Co-parent Invitations → Login as Co-parent → Dashboard → Get Co-parent Dashboard** after acceptance. For the unauthenticated request, run **Authentication → Login & Logout → Logout** first, then **Dashboard → Get Dashboard Without Login**; Postman shares its cookie jar across the collection.
+
+Frontend handoff: use `account.displayName` for the welcome section; render the household card from `household.role`, name, and count; show Gmail and Calendar card counts/statuses; render the summary preview from `summaryPreferences`; and build Finish Setup from `setup.incompleteSteps`. Map `navigationId` values in the frontend. Show each future section's unavailable state when `status` is `not_implemented`. Owners may display `household.coParent`; co-parents receive only their accepted membership state.
+
+## Google Calendar connection
+
+Calendar is optional and is authorized independently from Gmail, even when both use the same Google account. Calendar connections and selected calendar IDs are stored separately from Gmail, owned by the authenticated ParentSOS `User`, and use the shared encrypted-token utility. Calendar authorization requests only `calendar.calendarlist.readonly`, `calendar.events.readonly`, and `userinfo.email` (to identify the connected account). No write scopes are requested. Incremental authorization preserves prior Google grants; Calendar callback handling never updates the Gmail connection or its tokens. Calendar selection controls read access for ParentSOS; it does not create or modify any calendar event.
+
+All endpoints require the authenticated ParentSOS session cookie (`parentsos.sid`) except the Google callback, which also requires that same session and its Calendar-specific, short-lived, single-use state.
+
+| Method and path | Success | Errors |
+| --- | --- | --- |
+| `GET /api/integrations/calendar/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
+| `GET /api/integrations/calendar/callback` | `200` with safe `data.connection` metadata | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/calendar/connections` | `200` with connection summaries and selected IDs | `401 UNAUTHENTICATED`, `500 CALENDAR_CONNECTIONS_FAILED` |
+| `GET /api/integrations/calendar/connections/:id/calendars` | `200` with available calendar `id`, `summary`, `primary`, `timeZone`, and `accessRole` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDARS_LIST_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/calendar/connections/:id/selected-calendars` | `200` with `{ "data": { "calendarIds": ["primary"] } }` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_SELECTION_FAILED` |
+| `PUT /api/integrations/calendar/connections/:id/selected-calendars` | `200` with saved `calendarIds`; body is `{"calendarIds":["primary"]}` | `400 CALENDAR_SELECTION_INVALID`, `400 CALENDAR_NOT_AVAILABLE`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `500 CALENDAR_SELECTION_FAILED` |
+| `GET /api/integrations/calendar/connections/:id/events?calendarId=primary&maxResults=10` | `200` with at most ten upcoming events | `400 CALENDAR_EVENTS_INVALID`, `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND` or `CALENDAR_NOT_SELECTED`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENTS_FAILED` |
+| `DELETE /api/integrations/calendar/connections/:id` | `204`; deletes only the local Calendar connection | `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_DISCONNECT_FAILED` |
+
+`calendarIds` must be available to that Google account; an empty array clears the selection. Events may be requested only from a selected calendar. The response includes only event ID, summary, status, and start/end date/time fields; descriptions, locations, attendees, and full event bodies are neither returned nor stored. The API caps event retrieval at ten results.
+
+Calendar disconnect intentionally removes only the local Calendar connection and does **not** call Google's token revocation endpoint, because revocation can remove a shared Gmail grant for the same Google account. To revoke the Google app's overall grant, use the Google Account security settings; that can also affect Gmail.
+
+For browser verification, use the local helper and select **Google Calendar**, complete Google consent, then open the connections endpoint above. For Postman, log in there separately, then run **List Calendar Connections → List Available Calendars → Select Calendars → Get Selected Calendars → List Upcoming Events → Disconnect Calendar**. The collection automatically captures the first connected account ID and first available calendar ID. OAuth consent remains browser-only; Postman uses its own session cookie. Calendar access can become `reconnect_required` after expired/revoked authorization. Real provider access, MongoDB persistence, and browser behavior remain manual checks when credentials are configured.
+
+### Available scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the TypeScript development server with watch mode |
+| `npm run build` | Compile TypeScript into `dist/` |
+| `npm start` | Run the compiled server |
+| `npm run typecheck` | Check TypeScript without emitting files |
+| `npm test` | Run the Vitest test suite |
+| `node scripts/serve-gmail-oauth-test.mjs` | Serve the local-only Gmail/Calendar OAuth test page on port 3000 |
+| `npm run auth:issue-verification-token -- --email <synthetic-user@example.test>` | Issue a one-time token for a confirmed development database |
+| `npm run db:check` | Test the configured MongoDB connection |
+
+## Current milestone
+
+The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password authentication and MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only connection/selection APIs are implemented. Live Google consent, provider access, MongoDB credential persistence, and Postman verification remain manual tests requiring configured Google credentials. Google Sign-In, Calendar write access, background synchronization, and email-body processing are not implemented.
+
+## Approved architecture
+
+- Runtime: Node.js 22+
+- Language: TypeScript
+- Web server: Express
+- Database: MongoDB
+- Database client: Mongoose
+- Configuration: dotenv
+- Testing: Vitest
+- Logging: structured safe logging without leaking secrets
+
+## Backend foundation
+
+The initial backend foundation included:
+
+1. Initialize the backend project
+2. Install required dependencies and dev tools
+3. Configure Express and environment variables
+4. Configure MongoDB and Mongoose
+5. Establish and test the database connection
+6. Implement a basic GET /api/health endpoint
+7. Add basic error handling, safe logging, and security middleware
+8. Configure scripts for development, build, and test
+9. Add a minimal health endpoint test
+10. Validate server, database, build, and tests
+
+The User schema stores account identity, registration method, verification state, and separate legal-consent records. Email/password registration creates unverified users after required age and legal-consent confirmation. Email/password login requires a verified account and creates a MongoDB-backed session. Household records are separate and reference a primary account holder. Family members are household-scoped records rather than User accounts; an accepted, verified co-parent account can access the same household through its separate membership record.
+
+## Status
+
+- Step 1: Initialize Node.js + TypeScript backend project — complete
+- Step 2: Install backend dependencies and development tools — complete
+- Step 3: Configure Express and environment variables — complete
+- Step 4: Configure MongoDB and Mongoose — complete
+- Step 5: Establish and test the database connection — complete
+- Step 6: Implement a basic GET /api/health endpoint — complete
+- Step 7: Add safe logging, error handling, and security middleware — complete
+- Step 8: Configure development, build, and test scripts — complete
+- Step 9: Add a minimal automated health endpoint test — complete
+- Step 10: Verify the server, database connection, build, and tests — complete
+
+## MongoDB setup
+
+Copy `.env.example` to `.env` and set `MONGODB_URI` to the approved development MongoDB connection string. The server connects to MongoDB before it starts accepting requests. Use `npm run db:check` to verify the configured connection, then use `npm run dev` to start the API. Never commit `.env` or share its credentials. Automated model and registration tests do not write to MongoDB; registration persistence was verified manually in MongoDB Atlas, but automated database uniqueness integration tests remain outstanding.
+
+The User model and registration flow are implemented. The registration API writes a user record only when called with valid input and configured policy versions; no user records are created by the automated tests.

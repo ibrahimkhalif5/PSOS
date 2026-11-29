@@ -1,0 +1,12 @@
+{
+  "mcp": {
+    "servers": {
+      "netlify": {
+        "type": "local",
+        "command": [
+          "https://mcp.netlify.com/mcp"
+        ]
+      }
+    }
+  }
+}
