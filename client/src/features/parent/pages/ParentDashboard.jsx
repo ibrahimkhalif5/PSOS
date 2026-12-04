@@ -112,13 +112,13 @@ export default function ParentDashboard() {
         <div className="dashboard-metric"><span>Frequency</span><b>{humanize(summary.frequency)}</b></div>
         <div className="dashboard-metric"><span>Delivery preference</span><b>{summary.enabled ? `${summary.deliveryTime} · ${summary.timeZone}` : 'Disabled'}</b></div>
         {summary.frequency === 'weekly' && summary.weeklyDay && <p className="dashboard-detail">Weekly day: {humanize(summary.weeklyDay)}</p>}
-        <p className="dashboard-detail">{summary.deliverySchedulingActive ? `Next: ${formatDate(summary.nextSummaryAt) || 'not available'}` : `${summary.configured ? 'Preferences are saved' : 'Backend defaults are shown'}, but summary delivery is not active.`}</p>
+        <p className="dashboard-detail">{summary.deliverySchedulingActive ? `Next summary: ${formatDate(summary.nextSummaryAt) || 'not available'}` : `${summary.configured ? 'Your preferences are saved' : 'Default preferences are shown'}, but summaries are not being sent yet.`}</p>
         <Link to="/parent/preferences" className="summary-link">Edit preferences <ArrowRight size={14} /></Link>
       </article>
     </section>
 
     <section className="parent-panel setup-panel dashboard-setup-panel">
-      <div className="setup-progress"><span className="setup-icon"><UsersRound size={18} /></span><div><p className="parent-eyebrow">SETUP PROGRESS</p><h2>{completeSteps} of {steps.length} setup steps complete</h2><p>Statuses below are returned by your ParentSOS account.</p></div><span className="setup-progress-count">{completeSteps}<small>of {steps.length}</small></span></div>
+       <div className="setup-progress"><span className="setup-icon"><UsersRound size={18} /></span><div><p className="parent-eyebrow">SETUP PROGRESS</p><h2>{completeSteps} of {steps.length} setup steps complete</h2><p>Track the steps to finish setting up your family space.</p></div><span className="setup-progress-count">{completeSteps}<small>of {steps.length}</small></span></div>
       <div className="dashboard-step-list">
         {steps.map((step) => {
           const destination = setupLinks[step.navigationId]
@@ -132,18 +132,18 @@ export default function ParentDashboard() {
     </section>
 
     <section className="parent-panel dashboard-activity-panel">
-      <div className="parent-panel-heading compact-heading"><div><p className="parent-eyebrow">LIVE DATA AVAILABILITY</p><h2>Family updates</h2></div><span className="attention-shield"><Bell size={18} /></span></div>
+       <div className="parent-panel-heading compact-heading"><div><p className="parent-eyebrow">FAMILY ACTIVITY</p><h2>Family updates</h2></div><span className="attention-shield"><Bell size={18} /></span></div>
       <div className="dashboard-activity-grid">
         {activitySections.map(([key, title]) => {
           const section = dashboard.sections?.[key]
           const available = Boolean(section?.status) && section.status !== 'not_implemented'
           return <article className="dashboard-activity-item" key={key}>
             <span className="dashboard-activity-icon"><CircleAlert size={15} /></span>
-            <div><b>{title}</b><p>{available ? `${section.items?.length ?? 0} items available` : section?.status === 'not_implemented' ? 'Not available yet — this backend section is not implemented.' : 'This section status was not returned.'}</p></div>
+             <div><b>{title}</b><p>{available ? `${section.items?.length ?? 0} items available` : section?.status === 'not_implemented' ? 'Coming soon.' : 'Unavailable right now.'}</p></div>
           </article>
         })}
       </div>
-      <p className="demo-footnote">Calendar events are read-only and can be viewed after selecting calendars in <Link to="/parent/accounts">Connected Accounts</Link>. No sample activity is displayed as live data here.</p>
+       <p className="demo-footnote">Calendar events are read-only and can be viewed after selecting calendars in <Link to="/parent/accounts">Connected Accounts</Link>.</p>
     </section>
   </div>
 }

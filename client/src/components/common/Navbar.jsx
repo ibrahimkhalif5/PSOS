@@ -4,7 +4,7 @@ import { Menu, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { Button } from './Button'
 
-const navItems = [['Home', '/'], ['About us', '/about']]
+const navItems = [['Home', '/'], ['About Us', '/about']]
 
 export function Navbar() {
   const [open, setOpen] = useState(false)
@@ -21,7 +21,7 @@ export function Navbar() {
         <nav className={`nav-links ${open ? 'is-open' : ''}`}>
           {navItems.map(([label, href]) => <Link className={location.pathname === href ? 'active' : ''} to={href} key={label} onClick={closeMenu}>{label}</Link>)}
           <div className="nav-actions">
-            <Button href="/get-started" icon>Let's get organised</Button>
+            <Button href="/register" icon>Let's get started</Button>
           </div>
         </nav>
       </div>

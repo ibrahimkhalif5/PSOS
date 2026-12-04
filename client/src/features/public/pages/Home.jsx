@@ -1,6 +1,6 @@
-import { Benefits, Hero, HowItWorks } from '../components/PublicSections'
+import { Benefits, DividerBand, FounderStory, Hero, HowItWorks, ProductDemo } from '../components/PublicSections'
 import './Home.css'
 
 export default function Home() {
-  return <div className="home-page"><Hero /><HowItWorks /><Benefits /></div>
+  return <div className="home-page"><Hero /><DividerBand /><HowItWorks /><ProductDemo /><Benefits /><FounderStory /></div>
 }

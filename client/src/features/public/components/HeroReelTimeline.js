@@ -1,0 +1,15 @@
+export const heroReelStoryBeats = [
+  { scene: 'calm', notifications: 0, count: '', duration: 1900 },
+  { scene: 'arrival', notifications: 1, count: '1', duration: 1400 },
+  { scene: 'arrival', notifications: 2, count: '2', duration: 1200 },
+  { scene: 'arrival', notifications: 3, count: '3', duration: 1000 },
+  { scene: 'arrival', notifications: 5, count: '5', duration: 850 },
+  { scene: 'arrival', notifications: 8, count: '8', duration: 700 },
+  { scene: 'arrival', notifications: 12, count: '13', duration: 600 },
+  { scene: 'arrival', notifications: 16, count: '25', duration: 500 },
+  { scene: 'overwhelmed', notifications: 20, count: '45', duration: 2100 },
+  { scene: 'crash', notifications: 20, count: '', duration: 900 },
+  { scene: 'solution-intro', notifications: 0, count: '', duration: 2000 },
+  { scene: 'organized', notifications: 0, count: '', duration: 3300 },
+  { scene: 'ending', notifications: 0, count: '', duration: 2400 },
+]

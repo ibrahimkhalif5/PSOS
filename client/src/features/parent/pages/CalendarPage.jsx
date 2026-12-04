@@ -1,48 +1,174 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarDays, Clock3, RefreshCw } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, RefreshCw, X } from 'lucide-react'
 import { getCalendarEvents, getSelectedCalendarIds, listAvailableCalendars, listCalendarConnections } from '../services/calendarService'
+import { CalendarEventButton } from '../components/CalendarEventButton'
 import { showError } from '../../../components/ui/notifications/toastService'
+import {
+  CALENDAR_DAY_END_HOUR,
+  CALENDAR_HOUR_HEIGHT,
+  CALENDAR_VIEWS,
+  eventOccursOnDate,
+  eventOccursWithinRange,
+  formatCalendarHeading,
+  formatEventTime,
+  getDateKey,
+  getEventColorIndex,
+  getEventsForDate,
+  getMonthGridDates,
+  getTimedEventLayouts,
+  getVisibleDates,
+  isAllDayEvent,
+  moveCalendarDate,
+  parseEventDate,
+} from '../services/calendarView'
 
-function eventStartValue(event) {
-  return event.start?.dateTime || event.start?.date || ''
-}
-
-function parseEventDate(value) {
-  if (!value) return null
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  const date = dateOnly
-    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
-    : new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-function formatEventTime(event) {
-  if (event.start?.date) return 'All day'
-  const start = parseEventDate(event.start?.dateTime)
-  if (!start) return 'Time unavailable'
-  const format = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: event.start?.timeZone || undefined })
-  const startText = format.format(start)
-  const end = parseEventDate(event.end?.dateTime)
-  return end ? `${startText} – ${format.format(end)}` : startText
-}
-
-function eventDateParts(event) {
-  const date = parseEventDate(eventStartValue(event))
-  if (!date) return { day: '—', month: '—' }
-  return {
-    day: new Intl.DateTimeFormat(undefined, { day: '2-digit', timeZone: event.start?.timeZone || undefined }).format(date),
-    month: new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: event.start?.timeZone || undefined }).format(date).toUpperCase(),
-  }
-}
+const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const hourLabels = Array.from({ length: CALENDAR_DAY_END_HOUR }, (_, hour) => hour)
 
 function errorMessage(error) {
   if (error.status === 401) return 'Your session has expired. Sign in again to load calendar events.'
   if (error.status === 404) return 'A selected calendar or connection is no longer available. Review Connected Accounts.'
   if (error.status === 409) return 'A Calendar connection needs to be reconnected before its events can be loaded.'
   if (error.status === 502) return 'Google Calendar could not be reached. Try again shortly.'
-  if (error.status === 503) return 'Google Calendar is not configured on the backend.'
+  if (error.status === 503) return 'Google Calendar is unavailable right now. Please try again later.'
   return error.message || 'Calendar events could not be loaded.'
+}
+
+function isSameDay(left, right) {
+  return getDateKey(left) === getDateKey(right)
+}
+
+function formatDayHeader(date) {
+  return {
+    weekday: new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date),
+    day: new Intl.DateTimeFormat(undefined, { day: 'numeric' }).format(date),
+  }
+}
+
+function formatHour(hour) {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(new Date(2020, 0, 1, hour))
+}
+
+function TimeGrid({ dates, events, onEventClick, onSelectDate }) {
+  const columns = `58px repeat(${dates.length}, minmax(${dates.length === 1 ? '220px' : '105px'}, 1fr))`
+  return <div className="family-calendar-time-scroll" aria-label={`${dates.length === 1 ? 'Day' : 'Week'} time grid`}>
+    <div className={`family-calendar-time-view ${dates.length === 1 ? 'is-day-view' : 'is-week-view'}`} style={{ '--calendar-columns': columns }}>
+      <div className="family-calendar-date-head">
+        <div className="family-calendar-timezone">{Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local time'}</div>
+        {dates.map((date) => {
+          const label = formatDayHeader(date)
+          return <button type="button" className={`family-calendar-date-heading ${isSameDay(date, new Date()) ? 'is-today' : ''}`} key={getDateKey(date)} onClick={() => onSelectDate(date)} aria-label={`Open ${new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(date)}`}>
+            <span>{label.weekday}</span><b>{label.day}</b>
+          </button>
+        })}
+      </div>
+      <div className="family-calendar-allday-row">
+        <span className="family-calendar-allday-label">All day</span>
+        {dates.map((date) => {
+          const allDayEvents = getEventsForDate(events, date).filter(isAllDayEvent)
+          return <div className="family-calendar-allday-cell" key={getDateKey(date)}>
+            {allDayEvents.slice(0, 2).map((event) => <CalendarEventButton key={`${event.connectionId}:${event.calendarId}:${event.id}`} event={event} onClick={onEventClick} compact />)}
+            {allDayEvents.length > 2 && <small className="family-calendar-more">+{allDayEvents.length - 2} more</small>}
+          </div>
+        })}
+      </div>
+      <div className="family-calendar-timeline">
+        <div className="family-calendar-hour-labels" aria-hidden="true">
+          {hourLabels.map((hour) => <span key={hour} style={{ top: `${hour * CALENDAR_HOUR_HEIGHT}px` }}>{formatHour(hour)}</span>)}
+        </div>
+        {dates.map((date) => {
+          const timed = getTimedEventLayouts(events, date)
+          return <div className="family-calendar-day-track" key={getDateKey(date)}>
+            {timed.map((segment) => <CalendarEventButton
+              key={`${segment.event.connectionId}:${segment.event.calendarId}:${segment.event.id}:${getDateKey(date)}`}
+              event={segment.event}
+              onClick={onEventClick}
+              className="is-positioned"
+              style={{
+                top: `${(segment.startMinute / 60) * CALENDAR_HOUR_HEIGHT}px`,
+                height: `${Math.max(22, ((segment.endMinute - segment.startMinute) / 60) * CALENDAR_HOUR_HEIGHT - 2)}px`,
+                left: `calc(${(segment.column / segment.columns) * 100}% + 2px)`,
+                width: `calc(${100 / segment.columns}% - 4px)`,
+              }}
+            />)}
+          </div>
+        })}
+      </div>
+    </div>
+  </div>
+}
+
+function MonthView({ date, events, onEventClick, onSelectDate }) {
+  const dates = useMemo(() => getMonthGridDates(date.getFullYear(), date.getMonth()), [date])
+  return <div className="family-calendar-month-scroll">
+    <div className="family-calendar-month-view" role="grid" aria-label={formatCalendarHeading(date, 'month')}>
+      {weekdayNames.map((day) => <div className="family-calendar-weekday" role="columnheader" key={day}>{day}</div>)}
+      {dates.map((cellDate) => {
+        const inMonth = cellDate.getMonth() === date.getMonth()
+        const dayEvents = getEventsForDate(events, cellDate)
+        return <div className={`family-calendar-month-cell ${inMonth ? '' : 'is-outside-month'} ${isSameDay(cellDate, new Date()) ? 'is-today' : ''} ${isSameDay(cellDate, date) ? 'is-selected' : ''}`} role="gridcell" key={getDateKey(cellDate)}>
+          <button type="button" className="family-calendar-month-day" onClick={() => onSelectDate(cellDate)} aria-label={`Open ${new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(cellDate)}`}>
+            <span>{cellDate.getDate()}</span>
+          </button>
+          <div className="family-calendar-month-events">
+            {dayEvents.slice(0, 3).map((event) => <CalendarEventButton key={`${event.connectionId}:${event.calendarId}:${event.id}`} event={event} onClick={onEventClick} compact />)}
+            {dayEvents.length > 3 && <button className="family-calendar-more" type="button" onClick={() => onSelectDate(cellDate)}>+{dayEvents.length - 3} more</button>}
+          </div>
+        </div>
+      })}
+    </div>
+  </div>
+}
+
+function MiniMonth({ year, month, selectedDate, events, onSelectDate, onSelectMonth }) {
+  const dates = getMonthGridDates(year, month)
+  const firstWeek = dates.slice(0, 7)
+  const weeks = []
+  for (let index = 0; index < dates.length; index += 7) {
+    const week = dates.slice(index, index + 7)
+    if (week.some((day) => day.getMonth() === month)) weeks.push(week)
+  }
+  return <section className="family-calendar-mini-month" aria-label={new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(year, month, 1))}>
+    <button className="family-calendar-mini-title" type="button" onClick={() => onSelectMonth(new Date(year, month, 1))}>
+      {new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date(year, month, 1))}
+    </button>
+    <div className="family-calendar-mini-grid">
+      {firstWeek.map((day, index) => <span className="family-calendar-mini-weekday" key={`weekday-${index}`}>{weekdayNames[index][0]}</span>)}
+      {weeks.flat().map((day) => {
+        const hasEvents = events.some((event) => eventOccursOnDate(event, day))
+        return <button
+          className={`family-calendar-mini-day ${isSameDay(day, new Date()) ? 'is-today' : ''} ${isSameDay(day, selectedDate) ? 'is-selected' : ''} ${hasEvents ? 'has-events' : ''}`}
+          type="button"
+          key={getDateKey(day)}
+          onClick={() => onSelectDate(day)}
+          aria-label={`${new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(day)}${hasEvents ? ', has events' : ''}`}
+        >{day.getDate()}</button>
+      })}
+    </div>
+  </section>
+}
+
+function YearView({ date, selectedDate, events, onSelectDate, onSelectMonth }) {
+  return <div className="family-calendar-year-view">
+    {Array.from({ length: 12 }, (_, month) => <MiniMonth key={month} year={date.getFullYear()} month={month} selectedDate={selectedDate} events={events} onSelectDate={onSelectDate} onSelectMonth={onSelectMonth} />)}
+  </div>
+}
+
+function EventDetails({ event, onClose, closeButtonRef }) {
+  const start = parseEventDate(event)
+  const end = parseEventDate(event, 'end')
+  return <div className="family-calendar-modal-backdrop" role="presentation" onMouseDown={(mouseEvent) => { if (mouseEvent.target === mouseEvent.currentTarget) onClose() }}>
+    <section className="family-calendar-event-dialog" role="dialog" aria-modal="true" aria-labelledby="calendar-event-title">
+      <header><span className={`family-calendar-dialog-mark color-${getEventColorIndex(event)}`}><CalendarDays size={18} /></span><button ref={closeButtonRef} type="button" className="family-calendar-icon-button" aria-label="Close event details" onClick={onClose}><X size={18} /></button></header>
+      <h2 id="calendar-event-title">{event.summary?.trim() || 'Untitled event'}</h2>
+      <p className="family-calendar-event-detail"><CalendarDays size={16} /><span><b>{start ? new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(start) : 'Date unavailable'}</b>{isAllDayEvent(event) && <small>All day</small>}</span></p>
+      {start && end && !isAllDayEvent(event) && <p className="family-calendar-event-detail"><Clock3 size={16} /><span><b>Local time</b><small>{formatEventTime(event)}</small></span></p>}
+      <p className="family-calendar-event-detail"><CalendarDays size={16} /><span><b>{event.calendarName || 'Google Calendar'}</b><small>{event.accountEmail || 'Connected account'}</small></span></p>
+      {event.status && <p className="family-calendar-event-status">Status: {event.status[0].toUpperCase() + event.status.slice(1)}</p>}
+      <p className="family-calendar-readonly-note">This event is read-only. Changes must be made in Google Calendar.</p>
+    </section>
+  </div>
 }
 
 export default function CalendarPage() {
@@ -51,6 +177,10 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [selectedDate, setSelectedDate] = useState(() => new Date())
+  const [view, setView] = useState('week')
+  const [selectedEvent, setSelectedEvent] = useState(null)
+  const eventDialogCloseButton = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -81,14 +211,11 @@ export default function CalendarPage() {
         }))
         if (!active) return
         const fulfilled = results.filter((result) => result.status === 'fulfilled').flatMap((result) => result.value)
-        fulfilled.sort((left, right) => {
-          const leftDate = parseEventDate(eventStartValue(left))?.getTime() ?? Number.MAX_SAFE_INTEGER
-          const rightDate = parseEventDate(eventStartValue(right))?.getTime() ?? Number.MAX_SAFE_INTEGER
-          return leftDate - rightDate
-        })
+        fulfilled.sort((left, right) => (parseEventDate(left)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parseEventDate(right)?.getTime() ?? Number.MAX_SAFE_INTEGER))
         setEvents(fulfilled)
         const rejected = results.find((result) => result.status === 'rejected')
         if (rejected) throw rejected.reason
+        setError('')
       } catch (requestError) {
         if (!active) return
         const message = errorMessage(requestError)
@@ -102,32 +229,90 @@ export default function CalendarPage() {
     return () => { active = false }
   }, [attempt])
 
+  useEffect(() => {
+    if (!selectedEvent) return undefined
+    const previousFocus = document.activeElement
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key === 'Escape') setSelectedEvent(null)
+    }
+    eventDialogCloseButton.current?.focus()
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (previousFocus instanceof HTMLElement) previousFocus.focus()
+    }
+  }, [selectedEvent])
+
   const selectedCount = connections.reduce((count, connection) => count + (connection.selectedCalendarIds?.length || 0), 0)
-  const connectedCount = connections.filter((connection) => connection.status === 'connected').length
   const reconnectCount = connections.filter((connection) => connection.status === 'reconnect_required').length
-  return <div className="parent-subpage">
-    <div className="parent-page-heading"><div><p className="parent-eyebrow">ONE HOUSEHOLD, ONE VIEW</p><h1>Family calendar</h1><p>Upcoming events from the Google calendars you selected. Calendar access is read-only.</p></div><span className="sample-pill">REAL-TIME CALENDAR EVENTS</span></div>
-    <section className="parent-panel calendar-page-panel">
-      <div className="calendar-month-heading"><span><CalendarDays size={20} /> Upcoming <b>{selectedCount} selected {selectedCount === 1 ? 'calendar' : 'calendars'}</b></span><button type="button" className="account-action" onClick={() => { setLoading(true); setError(''); setAttempt((value) => value + 1) }} disabled={loading}><RefreshCw size={13} /> Refresh</button></div>
-      {loading && <p className="parent-inline-notice" role="status">Loading upcoming events from your selected calendars…</p>}
-      {error && <p className="parent-form-message is-error" role="alert">{error} <button type="button" className="text-button" onClick={() => { setLoading(true); setError(''); setAttempt((value) => value + 1) }}>Try again</button></p>}
+  const visibleDates = useMemo(() => getVisibleDates(selectedDate, view), [selectedDate, view])
+  const hasConnections = connections.length > 0
+  const hasSelectedCalendars = selectedCount > 0
+  const visibleEventsCount = useMemo(() => {
+    if (view === 'year') {
+      const yearStart = new Date(selectedDate.getFullYear(), 0, 1)
+      const nextYear = new Date(selectedDate.getFullYear() + 1, 0, 1)
+      return events.filter((event) => eventOccursWithinRange(event, yearStart, nextYear)).length
+    }
+    return events.filter((event) => visibleDates.some((date) => eventOccursOnDate(event, date))).length
+  }, [events, selectedDate, view, visibleDates])
+
+  function navigateDate(direction) {
+    setSelectedDate((current) => moveCalendarDate(current, view, direction))
+  }
+
+  function selectDay(date) {
+    setSelectedDate(new Date(date.getFullYear(), date.getMonth(), date.getDate()))
+    setView('day')
+  }
+
+  function selectMonth(date) {
+    setSelectedDate(new Date(date.getFullYear(), date.getMonth(), 1))
+    setView('month')
+  }
+
+  function refreshCalendar() {
+    setError('')
+    setLoading(true)
+    setAttempt((value) => value + 1)
+  }
+
+  return <div className="parent-subpage family-calendar-page">
+    <div className="parent-page-heading"><div><p className="parent-eyebrow">ONE HOUSEHOLD, ONE VIEW</p><h1>Family calendar</h1><p>Upcoming events from the Google calendars you selected.</p></div><span className="sample-pill">READ-ONLY CALENDAR</span></div>
+    <section className="parent-panel family-calendar-panel" aria-label="Family calendar">
+      <div className="family-calendar-toolbar">
+        <div className="family-calendar-toolbar-date">
+          <button type="button" className="family-calendar-today" onClick={() => setSelectedDate(new Date())}>Today</button>
+          <div className="family-calendar-step-controls">
+            <button type="button" className="family-calendar-icon-button" aria-label="Previous date range" onClick={() => navigateDate(-1)}><ChevronLeft size={18} /></button>
+            <button type="button" className="family-calendar-icon-button" aria-label="Next date range" onClick={() => navigateDate(1)}><ChevronRight size={18} /></button>
+          </div>
+          <h2>{formatCalendarHeading(selectedDate, view)}</h2>
+        </div>
+        <div className="family-calendar-toolbar-actions">
+          <label className="family-calendar-view-select"><span className="visually-hidden">Calendar view</span><select value={view} onChange={(event) => setView(event.target.value)} aria-label="Calendar view">
+            {CALENDAR_VIEWS.map((option) => <option value={option} key={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
+          </select><ChevronRight size={15} /></label>
+          <button type="button" className="family-calendar-add-button" disabled aria-describedby="calendar-readonly-message" title="Adding events is not available yet"><Plus size={16} /> Add event</button>
+          <button type="button" className="family-calendar-refresh" onClick={refreshCalendar} disabled={loading} aria-label="Refresh calendar events"><RefreshCw size={15} className={loading ? 'is-spinning' : ''} /><span>Refresh</span></button>
+        </div>
+      </div>
+
+      {loading && <div className="family-calendar-state" role="status"><span className="family-calendar-spinner" /> Loading events from your selected calendars…</div>}
+      {error && <p className="parent-form-message is-error family-calendar-error" role="alert">{error} <button type="button" className="text-button" onClick={refreshCalendar}>Try again</button></p>}
       {!loading && reconnectCount > 0 && <p className="parent-inline-notice" role="status">{reconnectCount} Calendar {reconnectCount === 1 ? 'connection needs' : 'connections need'} reconnecting. <Link to="/parent/accounts">Manage connected accounts</Link>.</p>}
-      {!loading && connections.length === 0 && <div className="calendar-empty-state"><p>No Google Calendar accounts are connected.</p><Link className="summary-link" to="/parent/accounts">Connect an account <CalendarDays size={14} /></Link></div>}
-      {!loading && connections.length > 0 && selectedCount === 0 && <div className="calendar-empty-state"><p>No calendars are selected yet.</p><Link className="summary-link" to="/parent/accounts">Choose calendars <CalendarDays size={14} /></Link></div>}
-      {!loading && selectedCount > 0 && reconnectCount === 0 && events.length === 0 && !error && <div className="calendar-empty-state"><p>No upcoming events were returned from your selected calendars.</p><small>ParentSOS reads up to 10 upcoming events per selected calendar.</small></div>}
-      {events.length > 0 && <div className="calendar-event-list">{events.map((event) => {
-        const { day, month } = eventDateParts(event)
-        return <article className="calendar-page-event" key={`${event.connectionId}:${event.calendarId}:${event.id}`}>
-          <div className="calendar-day-tile teal"><b>{day}</b><small>{month}</small></div>
-          <div className="calendar-page-event-main"><div>
-            <h2>{event.summary || 'Untitled calendar event'}</h2>
-            <p><Clock3 size={14} /> {formatEventTime(event)}</p>
-            <p><CalendarDays size={14} /> {event.calendarName} · {event.accountEmail}</p>
-          </div><span className="calendar-source-status teal"><CalendarDays size={14} /> {event.status || 'Upcoming'}</span></div>
-        </article>
-      })}</div>}
-      <p className="demo-footnote">Events are read from your selected Google calendars. ParentSOS cannot add, edit, delete, or synchronize calendar events.</p>
-      {connectedCount === 0 && reconnectCount > 0 && <p className="demo-footnote">Reconnect a calendar account to load its events.</p>}
+      {!loading && !hasConnections && <div className="family-calendar-empty"><CalendarDays size={27} /><h3>No Google Calendar connected</h3><p>Connect an account and choose which calendars to display.</p><Link className="small-parent-button" to="/parent/accounts">Connect an account</Link></div>}
+      {!loading && hasConnections && !hasSelectedCalendars && <div className="family-calendar-empty"><CalendarDays size={27} /><h3>No calendars selected</h3><p>Select at least one calendar to see its upcoming events here.</p><Link className="small-parent-button" to="/parent/accounts">Choose calendars</Link></div>}
+      {!loading && hasSelectedCalendars && <>
+        {view === 'day' || view === 'week'
+          ? <TimeGrid dates={view === 'day' ? [selectedDate] : visibleDates} events={events} onEventClick={setSelectedEvent} onSelectDate={selectDay} />
+          : view === 'month'
+            ? <MonthView date={selectedDate} events={events} onEventClick={setSelectedEvent} onSelectDate={selectDay} />
+            : <YearView date={selectedDate} selectedDate={selectedDate} events={events} onSelectDate={selectDay} onSelectMonth={selectMonth} />}
+        {visibleEventsCount === 0 && !error && <p className="family-calendar-empty-range">No events to show for this {view}.</p>}
+      </>}
+      <p className="family-calendar-readonly-footer" id="calendar-readonly-message">Events are read from your selected calendars. ParentSOS cannot add, edit, or delete Google Calendar events.</p>
     </section>
+    {selectedEvent && <EventDetails event={selectedEvent} onClose={() => setSelectedEvent(null)} closeButtonRef={eventDialogCloseButton} />}
   </div>
 }

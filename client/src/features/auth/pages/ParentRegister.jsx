@@ -1,35 +1,72 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { ParentAuthCard } from '../components/ParentAuthCard'
+import { RegistrationSocialOptions } from '../components/RegistrationSocialOptions'
 import { registerParent } from '../services/parentAuthService'
-import { showError, showLoading, updateToast } from '../../../components/ui/notifications/toastService'
+import { areRegistrationConfirmationsComplete, getPasswordCharacterCount, getRegistrationFieldErrors, updateRegistrationConfirmation } from '../services/authFormValidation'
+import { getRegistrationVerificationNavigation } from '../services/authNavigation'
+import { showLoading, updateToast } from '../../../components/ui/notifications/toastService'
 
 export default function ParentRegister() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '', password: '', confirmPassword: '', ageConfirmed: false, acceptTermsOfService: false, acceptPrivacyPolicy: false })
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [submitAttempted, setSubmitAttempted] = useState(false)
+  const [serverFieldErrors, setServerFieldErrors] = useState({})
+
+  const confirmationsComplete = areRegistrationConfirmationsComplete(form)
+  const fieldErrors = {
+    ...(submitAttempted ? getRegistrationFieldErrors(form) : {}),
+    ...serverFieldErrors,
+  }
+  const passwordLength = getPasswordCharacterCount(form.password)
+  const passwordLengthValid = passwordLength >= 8 && passwordLength <= 32
+  const confirmPasswordError = fieldErrors.confirmPassword || (
+    form.confirmPassword && form.password !== form.confirmPassword
+      ? 'Your passwords do not match.'
+      : ''
+  )
 
   function updateField(event) {
     const { name, value, checked, type } = event.target
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+    setError('')
+    setServerFieldErrors((current) => {
+      if (!current[name]) return current
+      const next = { ...current }
+      delete next[name]
+      return next
+    })
+  }
+
+  function updateConfirmation(event) {
+    const { name, checked } = event.target
+    setForm((current) => updateRegistrationConfirmation(current, name, checked))
+    if (!checked) {
+      setError('')
+      setSubmitAttempted(false)
+      setServerFieldErrors({})
+      setShowPassword(false)
+      setShowConfirmPassword(false)
+    }
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (busy) return
     setError('')
-    const reject = (message) => {
-      setError(message)
-      showError('Registration Failed', message)
+    setServerFieldErrors({})
+    setSubmitAttempted(true)
+    const validationErrors = getRegistrationFieldErrors(form)
+    if (Object.keys(validationErrors).length > 0) {
+      setError('Please review the highlighted fields to continue.')
+      return
     }
-    if (form.password.length < 8 || form.password.length > 32) return reject('Use a password between 8 and 32 characters.')
-    if (form.password !== form.confirmPassword) return reject('Your passwords do not match.')
-    if (!form.ageConfirmed) return reject('Please confirm that you are 18 or older.')
-    if (!form.acceptTermsOfService) return reject('Please accept the Terms of Service before creating your account.')
-    if (!form.acceptPrivacyPolicy) return reject('Please acknowledge the Privacy Policy before creating your account.')
 
     setBusy(true)
     const toastId = showLoading('Creating your account…', 'Submitting your registration securely.')
@@ -45,12 +82,23 @@ export default function ParentRegister() {
       }
       await registerParent(registration)
       updateToast(toastId, 'success', 'Registration Successful!', 'Your ParentSOS account has been created. Email verification is required before sign-in.')
-      navigate(`/verify-email?registered=1&email=${encodeURIComponent(form.email.trim())}`, { replace: true })
+      const verificationNavigation = getRegistrationVerificationNavigation(form.email, location.state?.from)
+      navigate(verificationNavigation.to, { replace: true, state: verificationNavigation.state })
     } catch (requestError) {
-      const details = requestError.details ? Object.values(requestError.details).join(' ') : ''
+      const details = requestError.details && typeof requestError.details === 'object'
+        ? requestError.details
+        : {}
+      const allowedFieldNames = ['firstName', 'lastName', 'email', 'password', 'ageConfirmed', 'acceptTermsOfService', 'acceptPrivacyPolicy']
+      const returnedFieldErrors = Object.fromEntries(allowedFieldNames
+        .filter((name) => typeof details[name] === 'string')
+        .map((name) => [name, details[name]]))
+      setServerFieldErrors(returnedFieldErrors)
+      const otherDetails = Object.entries(details)
+        .filter(([name, value]) => !allowedFieldNames.includes(name) && typeof value === 'string')
+        .map(([, value]) => value)
       const message = requestError.code === 'REGISTRATION_CONFLICT'
         ? 'This email may already be registered. Try signing in or use a different email address.'
-        : [requestError.message, details].filter(Boolean).join(' ')
+        : [requestError.message || 'Your account could not be created. Please try again.', ...otherDetails].filter(Boolean).join(' ')
       setError(message)
       updateToast(toastId, 'error', 'Registration Failed', message)
     } finally {
@@ -59,29 +107,25 @@ export default function ParentRegister() {
   }
 
   return (
-    <ParentAuthCard eyebrow="A calmer family rhythm starts here" title="Create your ParentSOS account." description="ParentSOS helps parents organize school updates, family responsibilities and important dates in one thoughtful place.">
-      <form className="parent-auth-form register-form" onSubmit={handleSubmit}>
-        <section className="age-verification" aria-labelledby="age-verification-title">
-          <div className="age-verification-heading"><ShieldCheck size={19} /><b id="age-verification-title">Age verification</b></div>
-          <label className="parent-checkbox age-checkbox"><input type="checkbox" name="ageConfirmed" checked={form.ageConfirmed} onChange={updateField} /> I confirm that I am 18 years of age or older and eligible to create a ParentSOS account.</label>
-          {!form.ageConfirmed && <p className="age-help" role="status">ParentSOS accounts are currently available only to individuals aged 18 and above.</p>}
-        </section>
-        <fieldset className="registration-fields" disabled={!form.ageConfirmed || busy}>
+    <ParentAuthCard pageClassName="parent-auth-page-register" eyebrow="CREATE YOUR PARENTSOS ACCOUNT" title="A lighter mental load starts here." description="">
+      <form className="parent-auth-form register-form" onSubmit={handleSubmit} noValidate aria-busy={busy}>
+        <fieldset className="registration-fields" disabled={busy}>
           <legend className="sr-only">Account details</legend>
-          <label>First name<input name="firstName" value={form.firstName} onChange={updateField} autoComplete="given-name" required /></label>
-          <label>Last name<input name="lastName" value={form.lastName} onChange={updateField} autoComplete="family-name" required /></label>
-          <label>Email address<input type="email" name="email" value={form.email} onChange={updateField} autoComplete="email" maxLength={254} required /></label>
-          <label>Password<div className="parent-password-field"><input type={showPassword ? 'text' : 'password'} name="password" value={form.password} onChange={updateField} autoComplete="new-password" minLength={8} maxLength={32} required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div><small>8–32 characters.</small></label>
-          <label>Confirm password<div className="parent-password-field"><input type={showConfirmPassword ? 'text' : 'password'} name="confirmPassword" value={form.confirmPassword} onChange={updateField} autoComplete="new-password" minLength={8} maxLength={32} required /><button type="button" aria-label={showConfirmPassword ? 'Hide password' : 'Show password'} onClick={() => setShowConfirmPassword((value) => !value)}>{showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></label>
+          <label htmlFor="register-first-name"><span className="registration-label-text">First name <span className="registration-required-indicator" aria-hidden="true">*</span></span><input id="register-first-name" name="firstName" value={form.firstName} onChange={updateField} autoComplete="given-name" placeholder="e.g. Alex" aria-invalid={Boolean(fieldErrors.firstName)} aria-describedby={fieldErrors.firstName ? 'register-first-name-error' : undefined} required />{fieldErrors.firstName && <small className="parent-field-error" id="register-first-name-error">{fieldErrors.firstName}</small>}</label>
+          <label htmlFor="register-last-name">Last name<input id="register-last-name" name="lastName" value={form.lastName} onChange={updateField} autoComplete="family-name" placeholder="e.g. Morgan" aria-invalid={Boolean(fieldErrors.lastName)} aria-describedby={fieldErrors.lastName ? 'register-last-name-error' : undefined} required />{fieldErrors.lastName && <small className="parent-field-error" id="register-last-name-error">{fieldErrors.lastName}</small>}</label>
+          <label htmlFor="register-email"><span className="registration-label-text">Email address <span className="registration-required-indicator" aria-hidden="true">*</span></span><input id="register-email" type="email" name="email" value={form.email} onChange={updateField} autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck="false" maxLength={254} placeholder="you@example.com" aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'register-email-error' : undefined} required />{fieldErrors.email && <small className="parent-field-error" id="register-email-error">{fieldErrors.email}</small>}</label>
+          <label htmlFor="register-password"><span className="registration-label-text">Password <span className="registration-required-indicator" aria-hidden="true">*</span></span><div className="parent-password-field"><input id="register-password" type={showPassword ? 'text' : 'password'} name="password" value={form.password} onChange={updateField} autoComplete="new-password" maxLength={64} placeholder="Create a password" aria-invalid={Boolean(fieldErrors.password)} aria-describedby="register-password-hint" required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} aria-controls="register-password" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div><small className={fieldErrors.password ? 'parent-field-error' : passwordLengthValid && form.password ? 'parent-field-hint is-valid' : 'parent-field-hint'} id="register-password-hint">{fieldErrors.password || (passwordLengthValid && form.password ? 'Password meets the 8–32 character requirement.' : 'Use 8–32 characters.')}</small></label>
+          <label htmlFor="register-confirm-password"><span className="registration-label-text">Confirm password <span className="registration-required-indicator" aria-hidden="true">*</span></span><div className="parent-password-field"><input id="register-confirm-password" type={showConfirmPassword ? 'text' : 'password'} name="confirmPassword" value={form.confirmPassword} onChange={updateField} autoComplete="new-password" maxLength={64} placeholder="Re-enter your password" aria-invalid={Boolean(confirmPasswordError)} aria-describedby={confirmPasswordError ? 'register-confirm-password-error' : undefined} required /><button type="button" aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showConfirmPassword} aria-controls="register-confirm-password" onClick={() => setShowConfirmPassword((value) => !value)}>{showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div>{confirmPasswordError && <small className="parent-field-error" id="register-confirm-password-error">{confirmPasswordError}</small>}</label>
         </fieldset>
-        <label className="parent-checkbox legal-checkbox"><input type="checkbox" name="acceptTermsOfService" checked={form.acceptTermsOfService} onChange={updateField} /> <span>I accept the ParentSOS <Link to="/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of Service</Link>.</span></label>
-        <label className="parent-checkbox legal-checkbox privacy-checkbox"><input type="checkbox" name="acceptPrivacyPolicy" checked={form.acceptPrivacyPolicy} onChange={updateField} /> <span>I have read and understood the ParentSOS <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link> and understand how my personal information may be collected, used and protected.</span></label>
-        <p className="privacy-acknowledgement-note">This acknowledgement records that you reviewed the policy. It does not authorize Gmail or calendar access or grant consent to unrelated uses.</p>
+        <section className="registration-consent" aria-label="Required age and policy confirmations">
+          <label className="parent-checkbox registration-consent-option"><input type="checkbox" name="ageConfirmed" checked={form.ageConfirmed} onChange={updateConfirmation} disabled={busy} required /><span>I'm 18 or older.</span></label>
+          <label className="parent-checkbox registration-consent-option"><input type="checkbox" name="legalConsent" checked={form.acceptTermsOfService && form.acceptPrivacyPolicy} onChange={updateConfirmation} disabled={busy} required /><span>I agree to the <Link to="/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of Use</Link> and have read the <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>.</span></label>
+        </section>
         {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
-        <button className="button parent-submit" type="submit" disabled={busy || !form.ageConfirmed || !form.acceptTermsOfService || !form.acceptPrivacyPolicy}>{busy ? 'Creating account…' : 'Create account'} <ArrowRight size={16} /></button>
+        <button className="button parent-submit" type="submit" disabled={busy || !confirmationsComplete}>{busy ? 'Creating account…' : 'Create account'} <ArrowRight size={16} aria-hidden="true" /></button>
       </form>
-      <p className="parent-auth-switch">Already have an account? <Link to="/login">Sign in</Link></p>
-      <p className="parent-api-note">After registration, verify your email address before signing in. Registration is available when the backend has current approved policy versions configured.</p>
+      <p className="parent-auth-switch">Already have an account? <Link to="/login" state={{ from: location.state?.from }}>Sign in</Link></p>
+      <RegistrationSocialOptions />
     </ParentAuthCard>
   )
 }

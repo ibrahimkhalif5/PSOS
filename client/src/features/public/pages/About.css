@@ -1,112 +1,33 @@
-.about-page {
-  min-height: 560px;
-  color: #343735;
-  background: #fff;
-}
-
-.about-content {
-  width: min(100% - 40px, 1040px);
-  margin: 0 auto;
-  padding: 68px 0 82px;
-}
-
-.about-content h1,
-.about-content h2,
-.about-content p {
-  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
-}
-
-.about-content h1 {
-  max-width: 850px;
-  margin: 0;
-  color: #303332;
-  font-size: clamp(42px, 6vw, 66px);
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -2.8px;
-}
-
-.about-family-image {
-  width: 100%;
-  height: clamp(250px, 38vw, 410px);
-  margin: 35px 0 42px;
-  overflow: hidden;
-  border-radius: 13px;
-  background: #f3f4ef;
-}
-
-.about-family-image img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 43%;
-}
-
-.about-sections {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(24px, 4vw, 54px);
-}
-
-.about-content-block h2 {
-  margin: 0 0 11px;
-  color: var(--teal, #3c8f9c);
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1.4;
-}
-
-.about-content-block p {
-  max-width: 38ch;
-  margin: 0;
-  color: #60645f;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.8;
-}
-
-.about-signup {
-  display: flex;
-  justify-content: center;
-  margin-top: 47px;
-}
-
-.about-signup .button {
-  min-height: 48px;
-  align-items: center;
-  padding: 13px 21px;
-  border-radius: 8px;
-  background: var(--teal, #3c8f9c);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 750;
-  text-decoration: none;
-}
-
-.about-signup .button:hover {
-  background: #317784;
-}
-
-.about-signup .button:focus-visible {
-  outline: 3px solid rgba(60, 143, 156, .3);
-  outline-offset: 3px;
-}
+.about-page { min-height: 560px; color: var(--charcoal); background: #fff; }
+.about-content { width: min(100% - 40px, 760px); min-width: 0; margin: 0 auto; padding: 82px 0 90px; }
+.about-content h1,.about-content h2,.about-content p { font-family: 'Plus Jakarta Sans', Arial, sans-serif; }
+.about-eyebrow { margin: 0 0 13px; color: var(--teal); font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
+.about-content h1 { max-width: 100%; margin: 0; color: var(--charcoal); font-size: clamp(36px, 4.8vw, 50px); font-weight: 800; line-height: 1.1; letter-spacing: -2px; overflow-wrap: anywhere; }
+.about-family-image { width: 100%; max-width: 100%; height: clamp(260px, 38vw, 390px); margin: 32px 0 42px; overflow: hidden; border-radius: 14px; background: #f3f4ef; }
+.about-family-image img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 43%; }
+.about-sections { display: flex; flex-direction: column; gap: 30px; }
+.about-content-block { padding-bottom: 27px; border-bottom: 1px solid #e9e9e3; }
+.about-content-block:last-child { padding-bottom: 0; border-bottom: 0; }
+.about-content-block h2 { margin: 0 0 9px; color: var(--teal-dark); font-size: 17px; font-weight: 800; line-height: 1.4; }
+.about-content-block p { max-width: 66ch; margin: 0; color: #60645f; font-size: 14px; line-height: 1.85; }
+.about-signup { display: flex; justify-content: flex-start; margin-top: 37px; }
+.about-signup .button { min-height: 48px; align-items: center; padding: 13px 21px; border-radius: 8px; background: var(--teal); color: #fff; font-size: 13px; font-weight: 750; text-decoration: none; }
+.about-signup .button:hover { background: #317784; }
+.about-signup .button:focus-visible { outline: 3px solid rgba(60, 143, 156, .3); outline-offset: 3px; }
 
 @media (max-width: 760px) {
-  .about-content { padding: 49px 0 64px; }
-  .about-content h1 { max-width: 620px; font-size: clamp(39px, 9vw, 54px); letter-spacing: -2px; }
-  .about-family-image { height: clamp(230px, 57vw, 360px); margin: 27px 0 32px; }
-  .about-sections { grid-template-columns: 1fr; gap: 25px; }
-  .about-content-block h2 { margin-bottom: 6px; }
-  .about-content-block p { max-width: 62ch; font-size: 13px; }
-  .about-signup { margin-top: 34px; }
+  .about-content { padding: 58px 0 68px; }
+  .about-content h1 { font-size: clamp(34px, 5vw, 38px); letter-spacing: -1.7px; }
+  .about-family-image { height: clamp(230px, 54vw, 350px); margin: 26px 0 34px; }
+  .about-sections { gap: 24px; }
+  .about-content-block { padding-bottom: 22px; }
+  .about-content-block p { font-size: 13px; }
 }
 
 @media (max-width: 480px) {
-  .about-content { width: min(100% - 36px, 1040px); padding: 39px 0 54px; }
-  .about-content h1 { font-size: 39px; letter-spacing: -1.8px; }
-  .about-family-image { height: 230px; margin-top: 23px; border-radius: 10px; }
-  .about-content-block p { font-size: 12px; line-height: 1.75; }
-  .about-signup .button { width: 100%; }
+  .about-content { width: calc(100% - 36px); padding: 43px 0 56px; }
+  .about-content h1 { font-size: 34px; letter-spacing: -1.4px; }
+  .about-family-image { height: 230px; margin-top: 22px; border-radius: 10px; }
+  .about-signup { margin-top: 30px; }
+  .about-signup .button { width: 100%; justify-content: center; }
 }

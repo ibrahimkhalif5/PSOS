@@ -1,18 +1,53 @@
-import { ShieldCheck } from 'lucide-react'
-
 export function PrivacyPolicyContent() {
-  return <>
-    <p><b>Last updated: November 23, 2026 · Version 2026-11-23</b></p>
-    <div className="legal-box"><ShieldCheck size={20} /><span>This policy describes the information ParentSOS needs to operate and the planned controls for optional integrations. Google mail and calendar connections are not currently active in this app. This policy must be reviewed and approved for your jurisdiction before production use.</span></div>
-    <h2>1. Who this policy applies to</h2><p>This policy applies to ParentSOS account holders and people who visit ParentSOS. ParentSOS is designed for adults who organize family responsibilities. An account holder must confirm they are at least 18. That confirmation is an account-eligibility statement; it does not prove that the account holder has authority to disclose another person’s information.</p>
-    <h2>2. Information we collect</h2><ul><li><b>Account information:</b> username or nickname, email address, password verifier, and the date you confirm adult eligibility. First and last name are not required to create an account.</li><li><b>Privacy acknowledgement:</b> whether you acknowledged this policy, its version, and the server-recorded time of acknowledgement.</li><li><b>Family information:</b> details you choose to enter about household members, schedules, tasks, or preferences.</li><li><b>Optional connected-service data:</b> only information permitted by the Google permissions you separately review and authorize. Connections are optional and are not enabled in this app today.</li><li><b>Technical information:</b> limited service and security information needed to operate, protect, and troubleshoot the service.</li></ul>
-    <h2>3. How information is used</h2><p>ParentSOS uses account information to create and secure your account and uses information you provide to organize family responsibilities and provide requested features. If you later connect a service, ParentSOS may use the authorized information to identify relevant school announcements, activities, deadlines, permission forms, communications, appointments, and events; prepare family summaries; and suggest calendar items or tasks. A suggestion does not authorize a calendar change: your confirmation is required where the feature offers that control.</p>
-    <h2>4. Optional Gmail and Google Calendar connections</h2><p>Each provider requires its own separate, informed authorization. Before leaving ParentSOS for Google authorization, the app should show the exact scopes and explain their effect. ParentSOS must not ask for or store your Google password. A Gmail read-only permission can allow access to message content and metadata within the authorized mailbox; filtering for school-related messages happens after access and does not narrow Google's permission. A calendar events read-only permission can allow access to calendar events covered by that scope. The actual access is limited to scopes shown by Google and approved by you.</p><p>You may disconnect a provider in settings. Disconnection should stop future access and remove stored credentials in accordance with applicable retention requirements; Google-side permission may also need to be revoked. The integration is currently unavailable, so ParentSOS is not accessing Gmail or Google Calendar through this app.</p>
-    <h2>5. Sharing and advertising</h2><p>ParentSOS does not use connected family email or calendar content for advertising or unrelated profiling and does not share that content with other families or unrelated users. Information may be handled by service providers that operate ParentSOS on our behalf, subject to appropriate safeguards, or disclosed when legally required or necessary to protect rights and safety. We do not sell personal information.</p>
-    <h2>6. Family information and your responsibilities</h2><p>Only provide information you are permitted to share. Before connecting an account or adding information about another family member, consider your authority and that person’s privacy. ParentSOS does not verify legal authority to access every family member’s information.</p>
-    <h2>7. Security and retention</h2><p>ParentSOS uses safeguards appropriate to the service, including password hashing and restricted account access. No online service can promise absolute security. We retain information for as long as needed to provide the service, meet legal obligations, resolve disputes, and enforce agreements. If integration tokens are introduced, they must be encrypted with managed secrets and deleted or revoked when access ends. This app does not currently store Google tokens.</p>
-    <h2>8. Your choices and requests</h2><p>You can review recorded age and policy acknowledgements and integration status in account settings. You can request account deletion there. A request is not an immediate deletion: identity verification, applicable legal obligations, backups, and retention rules may affect completion. Contact ParentSOS support for access, correction, or privacy questions.</p>
-    <h2>9. Children and changes</h2><p>ParentSOS accounts are currently limited to adults 18 and older. Do not create an account for a child. We may update this policy as the service changes; where required, we will give notice and ask you to acknowledge a new version.</p>
-    <h2>10. Contact</h2><p>For privacy questions or to follow up on a request, contact the ParentSOS service administrator through the support channel provided with your account.</p>
-  </>
+  return (
+    <article className="legal-policy" aria-labelledby="privacy-policy-title">
+      <h1>ParentsOS</h1>
+      <h2 id="privacy-policy-title">Privacy Policy</h2>
+
+      <h3>1. Who this policy applies to</h3>
+      <p>This policy applies to adults (18 and older) who use ParentsOS.</p>
+
+      <h3>2. Information we collect</h3>
+      <p>We collect any information you enter into ParentsOS so we can create customized summaries and calendar entries for your family, along with basic technical information needed to run the app. This includes:</p>
+      <ul>
+        <li><strong>Account information:</strong> Your nickname or username, email address, your confirmation that you are 18 or older, and when you accepted this policy. If you sign up with an email and password, we store your password in a secure, scrambled form. If you sign in with Google or Microsoft, see section 5.</li>
+        <li><strong>Family information:</strong> Household members, schedules, activities, tasks and any other details you add.</li>
+        <li><strong>Connected accounts:</strong> If you choose to connect Gmail, Google Calendar or Microsoft Outlook, the emails and calendar events you give ParentsOS permission to access (see section 5).</li>
+        <li><strong>Feedback:</strong> Your answers to surveys, interviews, bug reports and other comments about the app.</li>
+        <li><strong>Technical information:</strong> Basic device, browser, error and usage information needed to run and fix the app.</li>
+      </ul>
+      <p>To protect your family's privacy, we recommend using first names, nicknames or initials for family members, and not entering sensitive information such as health details, government ID numbers, or banking or payment information. Only add information about other people, such as your children or partner, that you have the right to share. We treat information about children with extra care and use it only to provide ParentsOS to you.</p>
+
+      <h3>3. How we use your information</h3>
+      <p>We use your information only to create your family's summaries and calendar entries, carry out the requests you make in ParentsOS, operate and support the app, fix problems, and improve the product based on how it is used and what you tell us. We may also use information that has been de-identified, so it can't reasonably be linked to you or your family, to improve the accuracy of ParentsOS. We do not sell your information or use it for advertising.</p>
+
+      <h3>4. Who can see your information</h3>
+      <p>Your information can be accessed only by authorized ParentsOS staff who need it to operate and support the service, and who are required to keep it confidential. It is also handled by service providers that host and operate the app for us. Some of these service providers may store or process information outside Canada, where it may be accessed by the courts, law enforcement and national security authorities of that country. We may disclose information if the law requires it. Other ParentsOS users cannot see your family information. If ParentsOS suggests a partner service, such as childcare, and you choose it, you book directly on the partner's own website or app. We don't share your information with partners.</p>
+
+      <h3>5. Google and Microsoft accounts</h3>
+      <p>You can choose to sign in with your Google or Microsoft account instead of creating a password. If you do, Google or Microsoft confirms who you are and shares only basic profile details with us: your name, email address and, if you have one, your profile picture. We never see or store your Google or Microsoft password.</p>
+      <p>You can also choose to connect Gmail, Google Calendar or Microsoft Outlook. Before anything is connected, Google or Microsoft will show you exactly what ParentsOS is asking to access, and nothing is connected unless you approve it. Signing in alone does not connect your email or calendar.</p>
+      <p>If you connect an account, ParentsOS can access the emails and calendar events you give it permission to. We use them to find school notices, activities, deadlines, forms and appointment notices, and any other emails or content you ask ParentsOS to look for, and to create your family's summaries and calendar entries. ParentsOS will not add or change events in your connected calendar without your confirmation. We do not sell your email or calendar content, use it for advertising, or share it with other users, and ParentsOS staff do not read it unless you ask us to for support, or it is needed for security or to comply with the law.</p>
+      <p>You can disconnect an account at any time in ParentsOS settings or in your Google or Microsoft account settings. When you disconnect, ParentsOS stops accessing that account and deletes the access keys we stored for it.</p>
+      <p>ParentsOS's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+      <h3>6. Security and retention</h3>
+      <p>We use reasonable safeguards to protect your information, but no online service is completely secure. If a security breach creates a real risk of significant harm to you, we will notify you and the Office of the Privacy Commissioner of Canada. Your information is stored in Canada. We keep your information while your account is active. If you delete your account, we will delete your account and family information within 30 days, unless the law requires us to keep it longer. We may keep feedback in a form that does not identify you.</p>
+
+      <h3>7. Your choices</h3>
+      <p>You can withdraw your consent at any time by disconnecting an account, deleting your ParentsOS account or contacting us. If you withdraw consent, some or all ParentsOS features may no longer work for you. You can also ask to see or correct the personal information we hold about you, or ask us to delete it, by contacting us at the address below. We will respond within 30 days. If you are not satisfied with how we handle your information, you can contact the <a href="https://www.priv.gc.ca/en/report-a-concern/" target="_blank" rel="noopener noreferrer">Office of the Privacy Commissioner of Canada</a>.</p>
+
+      <h3>8. Emails from ParentsOS</h3>
+      <p>We send emails that are part of the ParentsOS service, such as your family summaries, account notices and updates to this policy. We will only send you marketing or promotional emails, such as news and offers, if you agree to receive them, for example by ticking the box when you create your account. You can change your mind at any time. Every marketing email will identify ParentsOS, include our contact information and give you an easy way to unsubscribe. We will honour unsubscribe requests within 10 business days.</p>
+
+      <h3>9. Changes to this policy</h3>
+      <p>If we change this policy, we will tell you by email and ask you to accept the new version.</p>
+
+      <h3>10. Contact</h3>
+      <p>ParentSOS Inc. — Privacy contact: Lynnette Visaya, <a href="mailto:contact@parentsos.ai">contact@parentsos.ai</a></p>
+
+      <h3>About this version</h3>
+      <p>Last updated: November 26, 2026 · Version 2026-11-26</p>
+    </article>
+  )
 }

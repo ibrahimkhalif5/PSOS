@@ -126,7 +126,7 @@ export default function PreferencesPage() {
   const preview = formatPreview(nextSummaryAt)
 
   return <div className="parent-subpage">
-    <div className="parent-page-heading"><div><p className="parent-eyebrow">MAKE IT WORK FOR YOUR FAMILY</p><h1>Summary preferences</h1><p>Choose your preferred summary cadence and save the values to your account.</p></div><span className="sample-pill">{configured === true ? 'SAVED PREFERENCES' : configured === false ? 'BACKEND DEFAULTS' : 'CURRENT VALUES'}</span></div>
+    <div className="parent-page-heading"><div><p className="parent-eyebrow">MAKE IT WORK FOR YOUR FAMILY</p><h1>Summary preferences</h1><p>Choose your preferred summary cadence and save the values to your account.</p></div><span className="sample-pill">{configured === true ? 'SAVED PREFERENCES' : configured === false ? 'DEFAULT PREFERENCES' : 'CURRENT VALUES'}</span></div>
     {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
     {notice && <p className="parent-inline-notice" role="status">{notice}</p>}
     <form className="parent-preferences-form" onSubmit={save}>
@@ -156,7 +156,7 @@ export default function PreferencesPage() {
       <section className="parent-panel preference-panel">
         <div className="preference-section-heading"><span className="preference-icon mail-preference-icon"><Mail size={18} /></span><div><h2>Summary preference</h2><p>Enable or disable your saved summary preference.</p></div></div>
         <div className="preference-toggle-row"><span><b>Summary preference enabled</b><small>This saves your preference only; it does not start delivery.</small></span><label className="toggle-control"><input type="checkbox" name="enabled" checked={preferences.enabled} onChange={updateField} disabled={saving} /><span /></label></div>
-        <div className="preference-privacy-note"><ShieldCheck size={16} /> Backend delivery scheduling is {deliverySchedulingActive ? 'active' : 'not active'}. {preview && !deliverySchedulingActive ? `The backend's next-time value (${preview}) is a preview only, not a scheduled delivery.` : ''}</div>
+        <div className="preference-privacy-note"><ShieldCheck size={16} />{deliverySchedulingActive ? (preview ? ` Your next summary is scheduled for ${preview}.` : ' Summary delivery is active.') : preview ? ` Your next summary time (${preview}) is a preview only; delivery isn't scheduled yet.` : ' Summary delivery isn’t active yet.'}</div>
       </section>
 
       <div className="preferences-actions"><button className="button" type="submit" disabled={saving || loading}><Check size={16} /> {saving ? 'Saving…' : 'Save preferences'}</button>{!deliverySchedulingActive && <span className="demo-footnote">Saving preferences does not mean summaries are being sent.</span>}</div>

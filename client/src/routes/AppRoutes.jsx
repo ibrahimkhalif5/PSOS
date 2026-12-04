@@ -11,11 +11,13 @@ import ResetPassword from '../features/auth/pages/ResetPassword'
 import VerifyEmail from '../features/auth/pages/VerifyEmail'
 import AuthCallback from '../features/auth/pages/AuthCallback'
 import ParentDashboard from '../features/parent/pages/ParentDashboard'
+import AcceptInvitationPage from '../features/parent/pages/AcceptInvitationPage'
 import FamilyPage from '../features/parent/pages/FamilyPage'
 import CalendarPage from '../features/parent/pages/CalendarPage'
 import ConnectedAccountsPage from '../features/parent/pages/ConnectedAccountsPage'
 import PreferencesPage from '../features/parent/pages/PreferencesPage'
 import AccountSettingsPage from '../features/parent/pages/AccountSettingsPage'
+import NavigationPlaceholderPage from '../features/parent/pages/NavigationPlaceholderPage'
 import ParentLayout from '../components/layouts/ParentLayout'
 import ParentProtectedRoute from './ParentProtectedRoute'
 import { LegalInformationPage } from '../features/public/pages/LegalInformationPage'
@@ -23,6 +25,7 @@ import { Toaster } from 'sonner'
 import Login from '../features/auth/pages/Login'
 import Dashboard from '../features/admin/pages/Dashboard'
 import ProtectedRoute from './ProtectedRoute'
+import { ClipboardCheck, Files } from 'lucide-react'
 
 function NotFound() {
   return <section className="legal-page"><div className="container legal-copy"><p className="eyebrow">Page not found</p><h1>That page does not exist.</h1><p>Return to the ParentSOS homepage to continue.</p></div></section>
@@ -44,6 +47,7 @@ export default function AppRoutes() {
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password/:token" element={<ResetPassword />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
+    <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
     <Route path="/auth/callback" element={<AuthCallback />} />
     <Route element={<ProtectedRoute />}><Route element={<AdminLayout />}><Route path="/admin/dashboard" element={<Dashboard />} /></Route></Route>
     <Route element={<ParentProtectedRoute />}>
@@ -52,6 +56,8 @@ export default function AppRoutes() {
         <Route path="dashboard" element={<ParentDashboard />} />
         <Route path="family" element={<FamilyPage />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="actions" element={<NavigationPlaceholderPage icon={ClipboardCheck} title="Action Center" description="A place for family follow-ups." unavailableMessage="No action items or notifications are currently provided here." />} />
+        <Route path="documents" element={<NavigationPlaceholderPage icon={Files} title="Documents & Forms" description="A place for family documents and forms." unavailableMessage="Document storage and uploads are not currently available. No files are displayed here." />} />
         <Route path="accounts" element={<ConnectedAccountsPage />} />
         <Route path="preferences" element={<PreferencesPage />} />
         <Route path="settings" element={<AccountSettingsPage />} />

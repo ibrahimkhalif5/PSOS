@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronDown, ChevronRight, Mail, Search, ShieldCheck, Unplug, X } from 'lucide-react'
 import { getGmailAuthorizationUrl, listGmailConnections, searchGmailSenders, listGmailLabels, getGmailPreferences, saveGmailPreferences, disconnectGmail } from '../services/gmailService'
 import { getCalendarAuthorizationUrl, listCalendarConnections, listAvailableCalendars, getSelectedCalendarIds, saveSelectedCalendarIds, disconnectCalendar } from '../services/calendarService'
 import { PrivacyPolicyContent } from '../../../components/legal/PrivacyPolicyContent'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
-import { showError, showLoading, updateToast } from '../../../components/ui/notifications/toastService'
+import { showError, showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
+import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
 
 const providers = [
   {
@@ -25,12 +27,12 @@ const providers = [
 
 function describeError(error, provider) {
   if (error.status === 401) return 'Your session has expired. Sign in again and retry.'
-  if (error.status === 403) return error.message || 'This request was not allowed. Refresh the page and retry.'
+  if (error.status === 403) return error.message || 'You don’t have permission to complete this action.'
   if (error.status === 404) return 'This connection is no longer available. Refresh the page to see current connections.'
   if (error.status === 409) return error.message || 'Reconnect this Google account to continue.'
-  if (error.status === 429) return 'Google is temporarily rate-limiting requests. Wait a little and try again.'
+  if (error.status === 429) return 'Google is temporarily unavailable. Wait a moment and try again.'
   if (error.status === 502) return `Google ${provider} could not be reached. Try again shortly.`
-  if (error.status === 503) return `${provider} integration is not configured on the backend. Contact the ParentSOS administrator.`
+  if (error.status === 503) return `${provider} isn’t available to connect right now. Please try again later.`
   return error.message || `The ${provider} request could not be completed.`
 }
 
@@ -44,6 +46,14 @@ function hasConnectionChanged(before, connections) {
 
 function delay(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
+}
+
+function closePopupSafely(popup) {
+  try {
+    if (popup) popup.close()
+  } catch {
+    // The popup may have navigated to a cross-origin provider.
+  }
 }
 
 export default function ConnectedAccountsPage() {
@@ -92,7 +102,7 @@ export default function ConnectedAccountsPage() {
     refreshConnections().catch(() => {})
     return () => {
       mounted.current = false
-      if (oauthPopup.current && !oauthPopup.current.closed) oauthPopup.current.close()
+      closePopupSafely(oauthPopup.current)
     }
   }, [refreshConnections])
 
@@ -334,10 +344,10 @@ export default function ConnectedAccountsPage() {
     }
     oauthPopup.current = popup
     setConnectBusy(provider)
-    setConnectMessage(`Complete ${provider === 'gmail' ? 'Gmail' : 'Google Calendar'} authorization in the pop-up. The connection will appear here when the backend callback completes.`)
+    setConnectMessage(`Complete ${provider === 'gmail' ? 'Gmail' : 'Google Calendar'} authorization in the pop-up. We’ll let you know when it’s connected.`)
     let connected = false
     try {
-      for (let poll = 0; poll < 430 && mounted.current && !popup.closed; poll += 1) {
+      for (let poll = 0; poll < 430 && mounted.current; poll += 1) {
         await delay(1400)
         if (!mounted.current) return
         const connections = provider === 'gmail' ? await listGmailConnections() : await listCalendarConnections()
@@ -346,7 +356,7 @@ export default function ConnectedAccountsPage() {
           connected = true
           if (provider === 'gmail') setGmailConnections(connections)
           else setCalendarConnections(connections)
-          if (!popup.closed) popup.close()
+          closePopupSafely(popup)
           updateToast(showLoading('Finalizing connection…', 'Refreshing connected account details.'), 'success', 'Google Account Connected', `${updated.email} is connected.`)
           setConnectMessage('Authorization completed. You can now manage this connection below.')
           break
@@ -361,6 +371,7 @@ export default function ConnectedAccountsPage() {
             connected = true
             if (provider === 'gmail') setGmailConnections(connections)
             else setCalendarConnections(connections)
+            closePopupSafely(popup)
             setConnectMessage('Authorization completed. You can now manage this connection below.')
             updateToast('parentsos-oauth-complete', 'success', 'Google Account Connected', `${updated.email} is connected.`)
             break
@@ -368,15 +379,19 @@ export default function ConnectedAccountsPage() {
         }
       }
       if (!connected && mounted.current) {
-        setConnectMessage('No new connection was confirmed. If Google or the backend displayed an error in the pop-up, check the integration configuration and try again.')
+        const message = getOAuthPopupClosedMessage(provider, popup.closed)
+        setConnectMessage(message)
+        showWarning('Google Authorization Not Completed', message, { id: 'parentsos-oauth-incomplete' })
       }
     } catch (error) {
       if (mounted.current) {
-        const message = describeError(error, provider === 'gmail' ? 'Gmail' : 'Calendar')
+        const message = error.code?.startsWith('GMAIL_') || error.code?.startsWith('CALENDAR_') || error.code === 'INVALID_OAUTH_STATE'
+          ? getOAuthCallbackFailureMessage(provider, error)
+          : describeError(error, provider === 'gmail' ? 'Gmail' : 'Calendar')
         setConnectMessage(message)
         showError('Google Authorization Could Not Be Completed', message)
       }
-      if (!popup.closed) popup.close()
+      closePopupSafely(popup)
     } finally {
       oauthPopup.current = null
       if (mounted.current) setConnectBusy('')
@@ -479,7 +494,7 @@ export default function ConnectedAccountsPage() {
         <button type="button" className="button small-parent-button integration-connect-button" disabled={!consents[id] || Boolean(connectBusy)} onClick={() => connectProvider(id)}><ShieldCheck size={15} /> {isConnecting ? 'Waiting for Google…' : connections.length ? `Connect another ${name} account` : `Connect ${name}`}</button>
       </article>
     })}</section>
-    <p className="integration-privacy-link">Privacy Policy coming soon.</p>
+    <p className="integration-privacy-link"><Link to="/privacy-policy">Read our Privacy Policy</Link></p>
     <ConfirmDialog
       open={Boolean(confirmation)}
       onOpenChange={(open) => { if (!open && !busyAction) setConfirmation(null) }}

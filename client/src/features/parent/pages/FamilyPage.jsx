@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { Check, Home, Mail, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react'
+import { Check, ChevronDown, Home, Mail, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react'
 import { createHousehold, getMyHousehold } from '../services/householdService'
 import { createFamilyMember, deleteFamilyMember, getFamilyMember, listFamilyMembers, updateFamilyMember } from '../services/familyMemberService'
 import { getDashboardData } from '../services/dashboardService'
@@ -384,7 +384,7 @@ export default function FamilyPage() {
     <div className="parent-page-grid family-page-grid">
       <section className="parent-panel family-members-panel">
         <div className="parent-panel-heading compact-heading"><div><p className="parent-eyebrow">FAMILY MEMBERS</p><h2>Your family</h2></div><button className="button small-parent-button" type="button" disabled={!household || loading || busy} onClick={() => { setFormOpen((value) => !value); setEditingId(null); setDraft(emptyMember); setError('') }}><Plus size={15} /> Add member</button></div>
-        <p className="family-privacy-note"><UsersRound size={16} /> Only add the information you need to organize family life. Backend access is limited to your household.</p>
+        <p className="family-privacy-note"><UsersRound size={16} /> Only add the information you need to organize family life. Only members of your household can access this information.</p>
         {!household && !loading && <p className="parent-inline-notice" role="status">Create your household first to start adding family members.</p>}
         {formOpen && household && <form className="inline-member-form" onSubmit={saveMember}>
           <div className="inline-form-heading"><b>{editingId ? 'Edit family member' : 'Add a family member'}</b><button type="button" aria-label="Close form" onClick={() => { setFormOpen(false); setEditingId(null) }}><X size={16} /></button></div>
@@ -423,13 +423,20 @@ export default function FamilyPage() {
                   <label htmlFor="coparent-email">Invite another adult by email</label>
                   <div className="invite-input-row"><input id="coparent-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} placeholder="name@example.ca" maxLength={254} required disabled={invitationBusy} /><button className="button small-parent-button" type="submit" disabled={invitationBusy}>{invitationBusy ? 'Sending…' : 'Invite'}</button></div>
                 </form>}
-            <div className="household-invitation-history"><h4>Invitation history</h4>
+            <details className="household-invitation-history">
+              <summary className="household-invitation-history-summary">
+                <span>Invitation history</span>
+                <span className="household-invitation-history-count">{invitationStatus?.invitations?.length ?? 0}</span>
+                <ChevronDown size={15} aria-hidden="true" />
+              </summary>
+              <div className="household-invitation-history-content">
               {!invitationLoading && (invitationStatus?.invitations?.length ?? 0) === 0 && <p className="dashboard-empty-copy">No invitations yet.</p>}
               {invitationStatus?.invitations?.map((invitation) => <div className="household-invitation-row" key={invitation.id}>
                 <div><b>{invitation.email}</b><small><span className={`invitation-status invitation-${invitation.status}`}>{invitation.status.replaceAll('_', ' ')}</span> · Sent {formatDate(invitation.createdAt)} · Expires {formatDate(invitation.expiresAt)}</small></div>
                 {invitation.status === 'pending' && <button className="account-action" type="button" disabled={invitationBusy} onClick={() => setConfirmation({ kind: 'cancel-invitation', invitation })}>Cancel</button>}
               </div>)}
-            </div>
+              </div>
+            </details>
           </div>}
           {householdRole === 'coparent' && <div className="parent-inline-notice" role="status">You have shared household access. Only the household owner can manage invitations and co-parent access.</div>}
           {!householdRole && invitationLoading && <p className="parent-inline-notice" role="status">Checking household permissions…</p>}

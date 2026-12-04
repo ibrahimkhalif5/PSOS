@@ -8,23 +8,24 @@ const aboutSections = [
   },
   {
     heading: 'What it does',
-    content: 'ParentSOS reads your school emails, activity updates and calendar invites, plus anything you add from texts or chats. It pulls out the dates, deadlines and fees, flags conflicts, and sends you a clear plan for the week.',
+    content: 'Today, ParentSOS lets you manage household members, optionally connect Gmail and Google Calendar, select calendars, and view upcoming calendar events. Calendar access is read-only. Automatic email understanding, deadline detection and scheduled family summaries are not active yet.',
   },
   {
     heading: 'Made in Canada',
-    content: 'Built in Canada for Canadian families, and designed to comply with Canadian privacy law.',
+    content: 'Made in Canada, for families in Canada.',
   },
 ]
 
 export default function About() {
   return <div className="about-page">
     <div className="about-content">
-      <h1>Family life, finally in one place.</h1>
+      <p className="about-eyebrow">ABOUT PARENTSOS</p>
+      <h1>Family life, with less to carry.</h1>
 
       <figure className="about-family-image">
         <img
           src="/assets/parentsos-family-1.png"
-          alt="Parents sharing an everyday moment at home with their young child"
+          alt="A family sharing an everyday moment together at home"
         />
       </figure>
 
@@ -36,8 +37,9 @@ export default function About() {
       </div>
 
       <div className="about-signup">
-        <Button href="/get-started">Sign up for ParentSOS →</Button>
+        <Button href="/register">Let's get started</Button>
       </div>
+      {/* Legal-compliance claims are intentionally omitted pending verification. */}
     </div>
   </div>
 }

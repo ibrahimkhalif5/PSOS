@@ -1,7 +1,4 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.DEV ? 'http://localhost:4000' : '')
-).replace(/\/$/, '')
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '')
 
 export function apiUrl(path) {
   return `${API_BASE_URL}${path}`
@@ -19,7 +16,7 @@ export async function apiRequest(path, options = {}) {
       },
     })
   } catch {
-    throw new Error('ParentSOS could not reach the backend. Please try again later.')
+    throw new Error('We couldn’t connect to ParentSOS. Please try again later.')
   }
 
   const payload = response.status === 204 ? {} : await response.json().catch(() => ({}))
