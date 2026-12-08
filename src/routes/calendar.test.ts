@@ -59,6 +59,7 @@ vi.mock('../services/gmailConnections.js', () => ({
 
 import { app } from '../app.js';
 import { logger } from '../lib/logger.js';
+import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
 
 const user = {
   id: '65f1a4b2c3d4e5f678901234',
@@ -130,13 +131,14 @@ beforeEach(() => {
   });
   getUpcomingCalendarEventsMock.mockResolvedValue({
     status: 'ok',
-    value: events
+    value: { events }
   });
   disconnectCalendarConnectionMock.mockResolvedValue(true);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('Google Calendar routes', () => {
@@ -147,9 +149,16 @@ describe('Google Calendar routes', () => {
     const connections = await request(app).get(
       '/api/integrations/calendar/connections'
     );
+    const calendarEvents = await request(app)
+      .get(
+        `/api/integrations/calendar/connections/${connection.id}/events`
+      )
+      .query({ calendarId: 'primary' });
 
     expect(authorize.status).toBe(401);
     expect(connections.status).toBe(401);
+    expect(calendarEvents.status).toBe(401);
+    expect(getUpcomingCalendarEventsMock).not.toHaveBeenCalled();
     expect(createCalendarAuthorizationUrlMock).not.toHaveBeenCalled();
   });
 
@@ -217,6 +226,47 @@ describe('Google Calendar routes', () => {
     expect(completeCalendarAuthorizationMock).not.toHaveBeenCalled();
   });
 
+  it('logs only a safe callback stage in development', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    completeCalendarAuthorizationMock.mockRejectedValue(
+      new OAuthCallbackFailure(
+        'token_exchange',
+        'Google OAuth callback processing failed.',
+        {
+          response: {
+            status: 400,
+            data: {
+              error: 'redirect_uri_mismatch',
+              error_description: 'private value'
+            }
+          }
+        }
+      )
+    );
+    const error = vi.spyOn(logger, 'error');
+    const client = await authenticatedClient();
+    const authorization = await client.get(
+      '/api/integrations/calendar/authorize'
+    );
+    const state = new URL(authorization.headers.location).searchParams.get(
+      'state'
+    );
+
+    const callback = await client
+      .get('/api/integrations/calendar/callback')
+      .query({ state, code: 'private-calendar-authorization-code' });
+
+    expect(callback.status).toBe(502);
+    expect(callback.body.error.code).toBe('CALENDAR_OAUTH_FAILED');
+    expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
+    expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
+    expect(JSON.stringify(error.mock.calls)).not.toContain(
+      'private-calendar-authorization-code'
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain(state);
+    expect(JSON.stringify(error.mock.calls)).not.toContain('private value');
+  });
+
   it('rejects callback state from a different session and does not log query values', async () => {
     const client = await authenticatedClient();
     const start = await client.get('/api/integrations/calendar/authorize');
@@ -281,25 +331,90 @@ describe('Google Calendar routes', () => {
     expect(invalid.status).toBe(400);
   });
 
-  it('returns a limited upcoming event response for a selected calendar', async () => {
+  it('returns the default upcoming event page for a selected calendar', async () => {
     const client = await authenticatedClient();
     const response = await client
       .get(`/api/integrations/calendar/connections/${connection.id}/events`)
-      .query({ calendarId: 'primary', maxResults: '10' });
+      .query({ calendarId: 'primary' });
 
     expect(response.status).toBe(200);
     expect(response.body.data.events).toEqual(events);
+    expect(response.body.data).not.toHaveProperty('nextPageToken');
     expect(getUpcomingCalendarEventsMock).toHaveBeenCalledWith(
       user.id,
       connection.id,
       'primary',
-      10
+      { maxResults: 10, timeMin: expect.any(String) }
     );
+  });
 
+  it('returns a continuation token and passes page size and date filters to the service', async () => {
+    const client = await authenticatedClient();
+    getUpcomingCalendarEventsMock.mockResolvedValue({
+      status: 'ok',
+      value: { events, nextPageToken: 'next-page-token' }
+    });
+    const timeMin = '2026-12-01T00:00:00Z';
+    const timeMax = '2027-01-01T00:00:00Z';
+    const response = await client
+      .get(`/api/integrations/calendar/connections/${connection.id}/events`)
+      .query({
+        calendarId: 'primary',
+        maxResults: '25',
+        pageToken: 'previous-page-token',
+        timeMin,
+        timeMax
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({
+      events,
+      nextPageToken: 'next-page-token'
+    });
+    expect(getUpcomingCalendarEventsMock).toHaveBeenCalledWith(
+      user.id,
+      connection.id,
+      'primary',
+      {
+        maxResults: 25,
+        pageToken: 'previous-page-token',
+        timeMin,
+        timeMax
+      }
+    );
+  });
+
+  it('rejects invalid page sizes and date ranges before calling Google', async () => {
+    const client = await authenticatedClient();
     const invalidLimit = await client
       .get(`/api/integrations/calendar/connections/${connection.id}/events`)
-      .query({ calendarId: 'primary', maxResults: '100' });
+      .query({ calendarId: 'primary', maxResults: '101' });
     expect(invalidLimit.status).toBe(400);
+    expect(invalidLimit.body.error.code).toBe('CALENDAR_EVENTS_INVALID');
+
+    const invalidRange = await client
+      .get(`/api/integrations/calendar/connections/${connection.id}/events`)
+      .query({
+        calendarId: 'primary',
+        timeMin: '2027-01-01T00:00:00Z',
+        timeMax: '2026-12-01T00:00:00Z'
+      });
+    expect(invalidRange.status).toBe(400);
+    expect(getUpcomingCalendarEventsMock).not.toHaveBeenCalled();
+  });
+
+  it('returns an invalid continuation token error when Google rejects a token', async () => {
+    const client = await authenticatedClient();
+    getUpcomingCalendarEventsMock.mockResolvedValue({
+      status: 'invalid-page-token'
+    });
+
+    const response = await client
+      .get(`/api/integrations/calendar/connections/${connection.id}/events`)
+      .query({ calendarId: 'primary', pageToken: 'stale-token' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('CALENDAR_PAGE_TOKEN_INVALID');
   });
 
   it('returns reconnect and ownership errors without exposing other accounts', async () => {

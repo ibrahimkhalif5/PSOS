@@ -1,6 +1,8 @@
+import { isValidPassword } from './password.js';
+
 export interface RegistrationInput {
   firstName: string;
-  lastName: string;
+  lastName?: string;
   email: string;
   password: string;
   ageConfirmed: true;
@@ -38,19 +40,24 @@ export function validateRegistrationInput(body: unknown): RegistrationValidation
 
   const errors: Record<string, string> = {};
   const firstName = typeof body.firstName === 'string' ? body.firstName.trim() : '';
-  const lastName = typeof body.lastName === 'string' ? body.lastName.trim() : '';
+  let lastName: string | undefined;
+  if (body.lastName !== undefined) {
+    if (typeof body.lastName !== 'string') {
+      errors.lastName = 'Must be a string.';
+    } else {
+      lastName = body.lastName.trim() || undefined;
+    }
+  }
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
 
   if (!firstName) errors.firstName = 'Must be a non-empty string.';
-  if (!lastName) errors.lastName = 'Must be a non-empty string.';
   if (!emailPattern.test(email)) errors.email = 'Must be a valid email address.';
 
   if (typeof body.password !== 'string') {
     errors.password = 'Must be a string between 8 and 32 characters.';
   } else {
-    const passwordLength = Array.from(password).length;
-    if (passwordLength < 8 || passwordLength > 32) {
+    if (!isValidPassword(password)) {
       errors.password = 'Must be between 8 and 32 characters.';
     }
   }
@@ -69,7 +76,7 @@ export function validateRegistrationInput(body: unknown): RegistrationValidation
     success: true,
     value: {
       firstName,
-      lastName,
+      ...(lastName ? { lastName } : {}),
       email,
       password,
       ageConfirmed: true,

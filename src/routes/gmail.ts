@@ -16,6 +16,7 @@ import {
   completeGmailAuthorization,
   createGmailAuthorizationUrl
 } from '../services/gmailOAuth.js';
+import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
 import {
   validateGmailPreferencesInput,
   validateGmailSearchTerm,
@@ -128,7 +129,13 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
   try {
     await saveSession(req);
   } catch {
-    logger.error('Gmail authorization state could not be consumed');
+    if (process.env.NODE_ENV === 'development') {
+      logger.error('Gmail authorization state could not be consumed', {
+        stage: 'session_state_persistence'
+      });
+    } else {
+      logger.error('Gmail authorization state could not be consumed');
+    }
     return res.status(500).json({
       error: {
         code: 'GMAIL_OAUTH_FAILED',
@@ -164,7 +171,16 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
     if (error instanceof GmailOAuthConfigurationError) {
       return sendConfigurationUnavailable(res);
     }
-    logger.error('Gmail authorization callback failed');
+    if (process.env.NODE_ENV === 'development') {
+      const failure =
+        error instanceof OAuthCallbackFailure ? error : undefined;
+      logger.error('Gmail authorization callback failed', {
+        stage: failure?.stage ?? 'unclassified',
+        ...(failure?.diagnostic ?? {})
+      });
+    } else {
+      logger.error('Gmail authorization callback failed');
+    }
     return res.status(502).json({
       error: {
         code: 'GMAIL_OAUTH_FAILED',

@@ -24,6 +24,27 @@ export interface GmailConnectionSummary {
   updatedAt: Date;
 }
 
+export type GmailConnectionOwnerScenario =
+  | 'same_user'
+  | 'different_user'
+  | 'unresolved';
+
+export class GmailConnectionAlreadyLinkedError extends Error {
+  constructor(readonly ownerScenario: GmailConnectionOwnerScenario) {
+    super('This Google account is already linked to a ParentSOS user.');
+    this.name = 'GmailConnectionAlreadyLinkedError';
+  }
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 11000
+  );
+}
+
 function toSummary(connection: {
   _id: Types.ObjectId;
   email: string;
@@ -77,11 +98,46 @@ export async function saveGmailAuthorization(
     }
   };
 
-  const connection = await GmailConnectionModel.findOneAndUpdate(
-    { user: new Types.ObjectId(userId), email },
-    update,
-    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
-  );
+  const filter = { user: new Types.ObjectId(userId), email };
+  const options = {
+    new: true,
+    upsert: true,
+    runValidators: true,
+    setDefaultsOnInsert: true
+  };
+  let connection;
+  try {
+    connection = await GmailConnectionModel.findOneAndUpdate(
+      filter,
+      update,
+      options
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+
+    const existing = await GmailConnectionModel.findOne({ email })
+      .select('user')
+      .lean();
+    const existingOwnerId = existing?.user?.toString();
+    if (existingOwnerId !== userId) {
+      throw new GmailConnectionAlreadyLinkedError(
+        existingOwnerId ? 'different_user' : 'unresolved'
+      );
+    }
+
+    try {
+      connection = await GmailConnectionModel.findOneAndUpdate(
+        filter,
+        update,
+        options
+      );
+    } catch (retryError) {
+      if (isDuplicateKeyError(retryError)) {
+        throw new GmailConnectionAlreadyLinkedError('same_user');
+      }
+      throw retryError;
+    }
+  }
   if (!connection) throw new Error('Gmail connection could not be saved.');
   return toSummary(connection);
 }

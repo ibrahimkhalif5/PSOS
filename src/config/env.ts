@@ -74,10 +74,64 @@ export interface EmailDeliveryConfiguration {
   frontendVerificationUrl: string;
 }
 
+export interface PasswordResetEmailConfiguration {
+  apiKey: string;
+  from: string;
+  frontendPasswordResetUrl: string;
+}
+
 export interface HouseholdInvitationEmailConfiguration {
   apiKey: string;
   from: string;
   frontendInvitationUrl: string;
+}
+
+const resendEmailAddressPattern =
+  /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i;
+
+export function getResendFromAddress(
+  environment: NodeJS.ProcessEnv = process.env
+): string {
+  const sender = environment.RESEND_FROM_EMAIL?.trim();
+  if (!sender) {
+    throw new Error(
+      'RESEND_FROM_EMAIL must be configured for Resend email delivery.'
+    );
+  }
+
+  const plainAddress = sender;
+  if (resendEmailAddressPattern.test(plainAddress)) {
+    return `ParentSOS <${plainAddress}>`;
+  }
+
+  const formattedSender = /^([^<>]+?)\s*<([^<>]+)>$/.exec(sender);
+  if (formattedSender) {
+    const displayName = formattedSender[1].trim();
+    const address = formattedSender[2].trim();
+    if (
+      displayName &&
+      !/[\r\n]/.test(displayName) &&
+      resendEmailAddressPattern.test(address)
+    ) {
+      return `${displayName} <${address}>`;
+    }
+  }
+
+  throw new Error(
+    'RESEND_FROM_EMAIL must be a valid email address or a formatted sender such as ParentSOS <notifications@example.com>.'
+  );
+}
+
+export function validateResendSenderConfiguration(
+  environment: NodeJS.ProcessEnv = process.env,
+  nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
+): void {
+  if (
+    nodeEnvironment === 'production' ||
+    Boolean(environment.RESEND_API_KEY?.trim())
+  ) {
+    getResendFromAddress(environment);
+  }
 }
 
 export interface GmailOAuthConfiguration {
@@ -115,6 +169,18 @@ export function getGoogleOAuthTokenEncryptionKey(
     );
   }
   return tokenEncryptionKey;
+}
+
+export function getGoogleIdentityClientId(
+  environment: NodeJS.ProcessEnv = process.env
+): string {
+  const clientId = environment.GOOGLE_OAUTH_CLIENT_ID?.trim();
+  if (!clientId) {
+    throw new GoogleOAuthConfigurationError(
+      'GOOGLE_OAUTH_CLIENT_ID must be configured.'
+    );
+  }
+  return clientId;
 }
 
 function getOAuthCallbackUrl(
@@ -201,10 +267,10 @@ export function getEmailDeliveryConfiguration(
   nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
 ): EmailDeliveryConfiguration {
   const apiKey = environment.RESEND_API_KEY?.trim();
-  const from = environment.EMAIL_FROM?.trim();
+  const from = getResendFromAddress(environment);
   const frontendVerificationUrl = environment.FRONTEND_VERIFICATION_URL?.trim();
 
-  if (!apiKey || !from || !frontendVerificationUrl) {
+  if (!apiKey || !frontendVerificationUrl) {
     throw new Error('Email delivery configuration is incomplete.');
   }
 
@@ -224,11 +290,86 @@ export function getEmailDeliveryConfiguration(
       frontendUrl.protocol === 'http:' &&
       localHost);
 
-  if (!isSecureUrl || frontendUrl.username || frontendUrl.password || frontendUrl.hash) {
+  if (
+    !isSecureUrl ||
+    frontendUrl.username ||
+    frontendUrl.password ||
+    frontendUrl.hash
+  ) {
     throw new Error('FRONTEND_VERIFICATION_URL must be a safe HTTPS URL.');
   }
 
   return { apiKey, from, frontendVerificationUrl };
+}
+
+export function getPasswordResetEmailConfiguration(
+  environment: NodeJS.ProcessEnv = process.env,
+  nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
+): PasswordResetEmailConfiguration {
+  const apiKey = environment.RESEND_API_KEY?.trim();
+  const from = getResendFromAddress(environment);
+  const frontendPasswordResetUrl =
+    environment.FRONTEND_PASSWORD_RESET_URL?.trim();
+
+  if (!apiKey || !frontendPasswordResetUrl) {
+    throw new Error('Password reset email configuration is incomplete.');
+  }
+
+  let frontendUrl: URL;
+  try {
+    frontendUrl = new URL(frontendPasswordResetUrl);
+  } catch {
+    throw new Error('FRONTEND_PASSWORD_RESET_URL must be a valid URL.');
+  }
+
+  const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(
+    frontendUrl.hostname
+  );
+  const isSecureUrl =
+    frontendUrl.protocol === 'https:' ||
+    (nodeEnvironment !== 'production' &&
+      frontendUrl.protocol === 'http:' &&
+      localHost);
+
+  if (
+    !isSecureUrl ||
+    frontendUrl.username ||
+    frontendUrl.password ||
+    frontendUrl.hash
+  ) {
+    throw new Error(
+      'FRONTEND_PASSWORD_RESET_URL must be a safe HTTPS URL.'
+    );
+  }
+
+  return { apiKey, from, frontendPasswordResetUrl };
+}
+
+export function getPasswordResetTokenLifetimeMs(
+  environment: NodeJS.ProcessEnv = process.env
+): number {
+  const rawLifetimeSeconds =
+    environment.PASSWORD_RESET_TOKEN_TTL_SECONDS?.trim() ?? '1800';
+  if (!/^\d+$/.test(rawLifetimeSeconds)) {
+    throw new Error(
+      'PASSWORD_RESET_TOKEN_TTL_SECONDS must be a positive whole number.'
+    );
+  }
+
+  const lifetimeSeconds = Number(rawLifetimeSeconds);
+  const lifetimeMs = lifetimeSeconds * 1_000;
+  const maximumDateMs = 8_640_000_000_000_000;
+  if (!Number.isSafeInteger(lifetimeSeconds) || lifetimeSeconds <= 0) {
+    throw new RangeError(
+      'PASSWORD_RESET_TOKEN_TTL_SECONDS must be a positive whole number.'
+    );
+  }
+  if (!Number.isSafeInteger(lifetimeMs) || lifetimeMs > maximumDateMs) {
+    throw new RangeError(
+      'PASSWORD_RESET_TOKEN_TTL_SECONDS is outside the supported range.'
+    );
+  }
+  return lifetimeMs;
 }
 
 export function getHouseholdInvitationEmailConfiguration(
@@ -236,10 +377,10 @@ export function getHouseholdInvitationEmailConfiguration(
   nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
 ): HouseholdInvitationEmailConfiguration {
   const apiKey = environment.RESEND_API_KEY?.trim();
-  const from = environment.EMAIL_FROM?.trim();
+  const from = getResendFromAddress(environment);
   const frontendInvitationUrl = environment.FRONTEND_INVITATION_URL?.trim();
 
-  if (!apiKey || !from || !frontendInvitationUrl) {
+  if (!apiKey || !frontendInvitationUrl) {
     throw new Error('Household invitation email configuration is incomplete.');
   }
 

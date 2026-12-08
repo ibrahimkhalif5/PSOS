@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bell, CalendarDays, ChevronDown, CircleUserRound, ClipboardCheck, Files, Home, LogOut, Mail, Menu, Settings, SlidersHorizontal, UsersRound, X } from 'lucide-react'
 import { Logo } from '../common/Logo'
 import { getAuthenticatedAccount, logoutParent } from '../../features/auth/services/parentAuthService'
 import { showLoading, updateToast } from '../ui/notifications/toastService'
+import { getReturnNavigationState } from '../../services/navigationContext'
 
 const parentNavigationGroups = [
   {
@@ -30,6 +31,8 @@ const parentNavigationGroups = [
 
 export default function ParentLayout() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const legalReturnState = getReturnNavigationState(location)
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -44,6 +47,11 @@ export default function ParentLayout() {
 
   useEffect(() => {
     getAuthenticatedAccount().then(setAccount).catch(() => setAccount(null))
+    function updateAccount(event) {
+      if (event.detail?.id) setAccount(event.detail)
+    }
+    window.addEventListener('parentsos:account-updated', updateAccount)
+    return () => window.removeEventListener('parentsos:account-updated', updateAccount)
   }, [])
 
   useEffect(() => {
@@ -94,8 +102,8 @@ export default function ParentLayout() {
           <Link to="/parent/dashboard" className="parent-mobile-logo"><Logo /></Link>
           <div className="parent-topbar-right">
             <div className="parent-popover-wrap">
-              <button className={`parent-notification-button ${notificationsOpen ? 'is-active' : ''}`} type="button" aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}><Bell size={19} /><span /></button>
-              {notificationsOpen && <div className="parent-popover notification-popover"><b>Coming up for your family</b><p>Olivia’s permission form is due May 8.</p><p>Soccer practice tomorrow at 5:30 PM.</p><small>Sample reminders</small></div>}
+              <button className={`parent-notification-button ${notificationsOpen ? 'is-active' : ''}`} type="button" aria-label="Notifications status" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}><Bell size={19} /></button>
+              {notificationsOpen && <div className="parent-popover notification-popover" role="status"><b>Notifications are not available yet</b><p>The backend does not currently provide notification or reminder endpoints.</p></div>}
             </div>
            <div className="parent-popover-wrap">
               <button className="parent-profile-button" type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><span className="parent-avatar">{avatar}</span><span className="parent-profile-name"><b>{accountName}</b><small>Parent account</small></span><ChevronDown size={15} /></button>
@@ -104,7 +112,7 @@ export default function ParentLayout() {
           </div>
         </header>
         <main className="parent-content"><Outlet context={{ account }} /></main>
-        <footer className="parent-content-footer"><span>ParentSOS family space</span><span className="parent-legal-links"><Link to="/privacy-policy">Privacy Policy</Link><Link to="/terms-of-service">Terms of Service</Link></span></footer>
+        <footer className="parent-content-footer"><span>ParentSOS family space</span><span className="parent-legal-links"><Link to="/privacy-policy" state={legalReturnState}>Privacy Policy</Link><Link to="/terms-of-service" state={legalReturnState}>Terms of Service</Link></span></footer>
       </div>
     </div>
   )

@@ -276,7 +276,7 @@ describe('Calendar connection storage and access', () => {
     expect(calendarListMock).not.toHaveBeenCalled();
   });
 
-  it('returns only selected upcoming event fields with a ten-event maximum', async () => {
+  it('returns selected upcoming event fields with the requested bounded page size', async () => {
     const select = vi.fn().mockResolvedValue(storedConnection());
     findOneMock.mockReturnValue({ select });
     eventsListMock.mockResolvedValue({
@@ -300,7 +300,7 @@ describe('Calendar connection storage and access', () => {
       ownerId,
       connectionId,
       'primary',
-      100
+      { maxResults: 10 }
     );
 
     expect(eventsListMock).toHaveBeenCalledWith(
@@ -311,24 +311,136 @@ describe('Calendar connection storage and access', () => {
         singleEvents: true,
         timeMin: expect.any(String),
         fields:
-          'items(id,summary,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone))'
+          'nextPageToken,items(id,summary,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone))'
       })
     );
     expect(result).toEqual({
       status: 'ok',
-      value: [
-        {
-          id: 'event-1',
-          summary: 'School meeting',
-          status: 'confirmed',
-          start: { dateTime: '2026-11-27T15:00:00Z' },
-          end: { dateTime: '2026-11-27T15:30:00Z' }
-        }
-      ]
+      value: {
+        events: [
+          {
+            id: 'event-1',
+            summary: 'School meeting',
+            status: 'confirmed',
+            start: { dateTime: '2026-11-27T15:00:00Z' },
+            end: { dateTime: '2026-11-27T15:30:00Z' }
+          }
+        ]
+      }
     });
     expect(JSON.stringify(result)).not.toContain('private details');
     expect(JSON.stringify(result)).not.toContain('private location');
     expect(JSON.stringify(result)).not.toContain('private@example.com');
+  });
+
+  it('requests more than ten events and returns the provider continuation token', async () => {
+    const select = vi.fn().mockResolvedValue(storedConnection());
+    findOneMock.mockReturnValue({ select });
+    const items = Array.from({ length: 12 }, (_, index) => ({
+      id: `event-${index + 1}`,
+      summary: `Event ${index + 1}`,
+      start: {
+        dateTime: new Date(
+          Date.UTC(2026, 11, 6, 9 + index, 0, 0)
+        ).toISOString()
+      }
+    }));
+    eventsListMock.mockResolvedValue({
+      data: { items, nextPageToken: 'next-page-token' }
+    });
+
+    const options = {
+      maxResults: 25,
+      pageToken: 'previous-page-token',
+      timeMin: '2026-12-01T00:00:00Z',
+      timeMax: '2027-01-01T00:00:00Z'
+    };
+    const result = await getUpcomingCalendarEvents(
+      ownerId,
+      connectionId,
+      'primary',
+      options
+    );
+
+    expect(eventsListMock).toHaveBeenCalledWith({
+      calendarId: 'primary',
+      maxResults: 25,
+      orderBy: 'startTime',
+      singleEvents: true,
+      timeMin: options.timeMin,
+      timeMax: options.timeMax,
+      pageToken: options.pageToken,
+      fields:
+        'nextPageToken,items(id,summary,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone))'
+    });
+    expect(result).toMatchObject({
+      status: 'ok',
+      value: {
+        events: expect.arrayContaining([
+          expect.objectContaining({ id: 'event-1' }),
+          expect.objectContaining({ id: 'event-12' })
+        ]),
+        nextPageToken: 'next-page-token'
+      }
+    });
+    if (result.status === 'ok') expect(result.value.events).toHaveLength(12);
+  });
+
+  it('passes continuation tokens through and returns an empty final page', async () => {
+    const select = vi.fn().mockResolvedValue(storedConnection());
+    findOneMock.mockReturnValue({ select });
+    eventsListMock
+      .mockResolvedValueOnce({
+        data: {
+          items: [{ id: 'event-1' }],
+          nextPageToken: 'next-page-token'
+        }
+      })
+      .mockResolvedValueOnce({ data: { items: [] } });
+    const options = {
+      maxResults: 10,
+      timeMin: '2026-12-01T00:00:00Z',
+      timeMax: '2027-01-01T00:00:00Z'
+    };
+
+    const firstPage = await getUpcomingCalendarEvents(
+      ownerId,
+      connectionId,
+      'primary',
+      options
+    );
+    if (firstPage.status !== 'ok') throw new Error('Expected first page.');
+    const nextPage = await getUpcomingCalendarEvents(
+      ownerId,
+      connectionId,
+      'primary',
+      { ...options, pageToken: firstPage.value.nextPageToken }
+    );
+
+    expect(eventsListMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        calendarId: 'primary',
+        maxResults: 10,
+        timeMin: options.timeMin,
+        timeMax: options.timeMax,
+        pageToken: 'next-page-token'
+      })
+    );
+    expect(nextPage).toEqual({ status: 'ok', value: { events: [] } });
+  });
+
+  it('maps rejected continuation tokens to a safe client error result', async () => {
+    const select = vi.fn().mockResolvedValue(storedConnection());
+    findOneMock.mockReturnValue({ select });
+    eventsListMock.mockRejectedValue({ response: { status: 400 } });
+
+    await expect(
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10,
+        pageToken: 'stale-page-token'
+      })
+    ).resolves.toEqual({ status: 'invalid-page-token' });
   });
 
   it('requires a calendar to be selected before requesting events', async () => {
@@ -338,8 +450,22 @@ describe('Calendar connection storage and access', () => {
     findOneMock.mockReturnValue({ select });
 
     await expect(
-      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', 10)
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10
+      })
     ).resolves.toEqual({ status: 'calendar-not-selected' });
+    expect(eventsListMock).not.toHaveBeenCalled();
+  });
+
+  it('does not request events for a Calendar connection owned by another user', async () => {
+    const select = vi.fn().mockResolvedValue(null);
+    findOneMock.mockReturnValue({ select });
+
+    await expect(
+      getUpcomingCalendarEvents(otherUserId, connectionId, 'primary', {
+        maxResults: 10
+      })
+    ).resolves.toEqual({ status: 'not-found' });
     expect(eventsListMock).not.toHaveBeenCalled();
   });
 

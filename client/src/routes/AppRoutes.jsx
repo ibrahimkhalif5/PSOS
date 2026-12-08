@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import PublicLayout from '../components/layouts/PublicLayout'
 import AdminLayout from '../components/layouts/AdminLayout'
 import Home from '../features/public/pages/Home'
@@ -31,8 +32,24 @@ function NotFound() {
   return <section className="legal-page"><div className="container legal-copy"><p className="eyebrow">Page not found</p><h1>That page does not exist.</h1><p>Return to the ParentSOS homepage to continue.</p></div></section>
 }
 
+function SessionExpiryHandler() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    function handleSessionExpired() {
+      if (!location.pathname.startsWith('/parent')) return
+      navigate('/login', { replace: true, state: { from: location, sessionExpired: true } })
+    }
+    window.addEventListener('parentsos:session-expired', handleSessionExpired)
+    return () => window.removeEventListener('parentsos:session-expired', handleSessionExpired)
+  }, [location, navigate])
+
+  return null
+}
+
 export default function AppRoutes() {
-  return <BrowserRouter><Toaster position="top-right" theme="light" expand={false} visibleToasts={4} gap={10} offset={{ top: 18, right: 18 }} mobileOffset={{ top: 10, right: 10 }} closeButton={false} /><Routes>
+  return <BrowserRouter><SessionExpiryHandler /><Toaster position="top-right" theme="light" expand={false} visibleToasts={4} gap={10} offset={{ top: 18, right: 18 }} mobileOffset={{ top: 10, right: 10 }} closeButton={false} /><Routes>
     <Route element={<PublicLayout />}>
       <Route path="/" element={<Home />} />
       <Route path="/about" element={<About />} />
@@ -45,6 +62,7 @@ export default function AppRoutes() {
     <Route path="/get-started" element={<ParentStartPage />} />
     <Route path="/register" element={<ParentRegister />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
+    <Route path="/reset-password" element={<ResetPassword />} />
     <Route path="/reset-password/:token" element={<ResetPassword />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/accept-invitation" element={<AcceptInvitationPage />} />

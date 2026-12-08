@@ -63,22 +63,9 @@ curl.exe http://localhost:4000/api/health
 
 The health response reports the application status and MongoDB connection state. The [`ParentSOS API` Postman collection](./postman/ParentSOS.postman_collection.json) contains the health request and is the master collection for current and future API requests.
 
-## Deploy to Railway
-
-The repository is configured as a single Railway service: `railway.json` builds both the API and React client, starts the API on Railway's assigned `PORT`, and configures `/api/health` as the health check. In production the API serves the built client and the client sends API requests to the same origin, so no `VITE_API_BASE_URL` is needed.
-
-Set these service variables in Railway before deploying:
-
-- `NODE_ENV=production`
-- `MONGODB_URI` — a reachable MongoDB Atlas connection string (allow Railway's outbound connections in the Atlas network access settings)
-- `SESSION_SECRET` — a random secret of at least 32 bytes
-- `FRONTEND_ORIGIN` — the exact HTTPS public URL Railway assigns to this service, with no trailing path (for example, `https://your-service.up.railway.app`)
-
-Registration and email verification additionally need approved `TERMS_OF_SERVICE_VERSION`, `PRIVACY_POLICY_VERSION`, and `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS`; email delivery also needs the Resend variables documented in `.env.example`. These are not required just to start the service. After deployment, open `/api/health`; it should return `status: "ok"` and `database: "connected"`.
-
 ## Email/password registration
 
-`POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires `firstName`, `lastName`, `email`, `password` (8–32 characters), `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
+`POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires a non-empty `firstName`, `email`, `password` (8–32 characters), `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. `lastName` is optional; missing or blank values are omitted from the stored account. The `201` response shape remains `data.user: { id, email, emailVerified }`; authenticated profiles may omit `lastName`, so clients should compose display names from non-empty name parts. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
 
 The server requires `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION`. These are server-controlled, non-secret configuration values; the API does not accept policy versions from the request. If either is missing, registration returns `503` without hashing or creating an account. Synthetic versions are rejected in production.
 
@@ -125,6 +112,35 @@ Malformed input returns `400 VALIDATION_ERROR`. Unknown, expired, consumed, or o
 
 `POST http://localhost:4000/api/auth/resend-verification` accepts `{"email":"person@example.com"}` with `Content-Type: application/json`. It requires no authentication. Valid requests always return `202` with the same generic message, whether the address is unknown, already verified, cooling down, or delivery fails. Invalid email input returns `400 VALIDATION_ERROR`. A resend is eligible after the 60-second cooldown if the account is still unverified.
 
+## Forgot password and secure reset
+
+`POST /api/auth/forgot-password` accepts only `{"email":"person@example.com"}`. Valid email requests always return `202` with the same generic response for existing, unknown, Google-only, unverified, or cooling-down accounts. Invalid input returns `400 VALIDATION_ERROR`; more than 10 reset requests from one IP within 15 minutes returns `429 PASSWORD_RESET_RATE_LIMITED`. Eligible verified email/password accounts receive a single-use reset link after the per-account 60-second cooldown. Delivery failures are logged generically and do not change the response.
+
+Reset links contain a cryptographically random 32-byte token. MongoDB stores only its SHA-256 hash; links expire after 30 minutes by default. Configure `PASSWORD_RESET_TOKEN_TTL_SECONDS` to override the lifetime and `FRONTEND_PASSWORD_RESET_URL` to the frontend `/reset-password` page (for example `http://localhost:3000/reset-password` in local development). Production reset URLs must use HTTPS. The page reads the `token` query parameter and submits it in the request body; the API never returns or logs the raw token.
+
+`POST /api/auth/reset-password` accepts only:
+
+```json
+{
+  "token": "<single-use token from the email link>",
+  "newPassword": "<new password>"
+}
+```
+
+The new password follows registration's existing 8–32 Unicode-character policy. Success returns `200` with `{"message":"Password has been reset successfully."}`. Invalid, expired, and previously consumed links share `400 INVALID_PASSWORD_RESET_TOKEN`; malformed request data returns `400 VALIDATION_ERROR`, excessive requests return `429 PASSWORD_RESET_RATE_LIMITED`, and persistence failures return `500 PASSWORD_RESET_FAILED`. Token consumption, password hash replacement, and deletion of the user's MongoDB-backed sessions occur in one transaction. The user must log in again; reset does not automatically create a session. MongoDB transactions require a replica set or Atlas.
+
+The master Postman collection contains **Authentication > KAN-63 - Forgot Password & Secure Password Reset** with four requests in this order: **Request Password Reset → Complete Password Reset → Reject Old Password → Accept New Password**. Configure the environment variables `baseUrl`, `frontendOrigin`, `kan63TestEmail`, `kan63OldPassword`, `kan63NewPassword`, and `kan63ResetToken` locally; do not add real credentials to the collection. For a manual Resend test, use a verified disposable email/password account routed to the approved test inbox. After initiating the reset request, copy the token from the email into `kan63ResetToken` once, then send the remaining three requests. No real email is sent by automated tests; do not run the first request until ready to initiate the manual test.
+
+For local manual testing, point the API at a disposable MongoDB database that supports transactions and configure the reset page URL before starting the backend:
+
+```powershell
+$env:MONGODB_URI = 'mongodb://127.0.0.1:27017/parentsos_kan63_test?replicaSet=rs0'
+$env:FRONTEND_PASSWORD_RESET_URL = 'http://localhost:3000/reset-password'
+npm run dev
+```
+
+**Frontend handoff for Ibrahim:** add or use `/reset-password`, read the `token` query parameter, collect and validate a new password with the same 8–32 character policy, and submit `{ "token": token, "newPassword": password }` to `POST /api/auth/reset-password`. Show the generic success/error messages; do not expect an authenticated session after reset. `POST /api/auth/forgot-password` should always show the same confirmation for any syntactically valid email.
+
 ## Email login and sessions
 
 The email/password session endpoints are:
@@ -132,12 +148,14 @@ The email/password session endpoints are:
 | Endpoint | Success | Errors |
 | --- | --- | --- |
 | `POST /api/auth/login` | `200` with the safe user profile; sets the session cookie | `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `403 EMAIL_NOT_VERIFIED`, `500 LOGIN_FAILED` |
+| `POST /api/auth/google` | `200` with the safe user profile and `isNewUser`; sets the session cookie | `400 VALIDATION_ERROR` / `GOOGLE_REGISTRATION_CONSENT_REQUIRED` / `GOOGLE_PROFILE_INCOMPLETE`, `401 GOOGLE_CREDENTIAL_INVALID`, `403 ORIGIN_NOT_ALLOWED`, `409 GOOGLE_ACCOUNT_CONFLICT`, `503 GOOGLE_SIGN_IN_UNAVAILABLE`, `500 GOOGLE_SIGN_IN_FAILED` |
 | `GET /api/auth/me` | `200` with the current safe user profile | `401 UNAUTHENTICATED`, `500 CURRENT_USER_FAILED` |
+| `PATCH /api/auth/me` | `200` with the updated safe user profile | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `500 PROFILE_UPDATE_FAILED` |
 | `POST /api/auth/logout` | `204`; destroys the session and clears the cookie | `500 LOGOUT_FAILED` |
 
 Login accepts `{"email":"person@example.com","password":"..."}`. Email is normalized before lookup. Invalid credentials share one generic response; Google accounts and unverified accounts cannot use email/password login. The API does not return password hashes or authentication internals.
 
-Both login and `/me` return this safe profile shape in `data.user`:
+Login, `GET /api/auth/me`, and `PATCH /api/auth/me` return this safe profile shape in `data.user`:
 
 ```json
 {
@@ -151,11 +169,50 @@ Both login and `/me` return this safe profile shape in `data.user`:
 
 Login is an unauthenticated `POST` with JSON; `/me` is a `GET` with the session cookie; logout is a `POST` with the current cookie and no request body. Logout returns an empty `204` response. Unauthenticated `/me` returns `401 UNAUTHENTICATED`. Frontend calls must use credentialed requests so the browser sends and stores the HttpOnly session cookie.
 
+`PATCH /api/auth/me` requires the existing authenticated session and accepts only `firstName` and/or `lastName`. Omitted fields are left unchanged; `firstName` must be a non-empty string; an empty or whitespace-only `lastName` clears the optional surname. Unknown fields (including email, role, household ownership, and password fields) are rejected. Examples:
+
+```json
+{ "firstName": "Maya" }
+```
+
+```json
+{ "lastName": "" }
+```
+
+For browser clients, send `Content-Type: application/json`, include the session cookie (`credentials: 'include'` / Axios `withCredentials: true`), and use the configured frontend origin. The updated response has the same safe shape as `GET /api/auth/me`; after clearing `lastName`, that property is omitted. An unauthenticated request returns `401 UNAUTHENTICATED`; an unapproved supplied origin returns `403 ORIGIN_NOT_ALLOWED`.
+
 Sessions use a MongoDB-backed `sessions` collection and expire after 24 hours. The `parentsos.sid` cookie is HttpOnly, host-only, and Secure/SameSite=None in production; local HTTP uses a non-Secure SameSite=Lax cookie. CORS allows only `FRONTEND_ORIGIN` and credentialed requests. Browser clients must send credentials (for example, `fetch(..., { credentials: 'include' })` or Axios `withCredentials: true`); Postman keeps the cookie automatically.
 
-Cross-site cookies may still be blocked by browser third-party-cookie policies when a Netlify frontend and separately hosted API use different sites. Both deployments must use HTTPS in production. The simplest reliable topology is a same-site custom domain for frontend and API, or a same-origin reverse proxy that forwards `/api` to the backend. No proxy or deployment configuration is implemented here. Automated tests mock the session store and do not verify live MongoDB persistence or browser cookie policy.
+Cross-site cookies may still be blocked by browser third-party-cookie policies when a Netlify frontend and separately hosted API use different sites. Both deployments must use HTTPS in production. The simplest reliable topology is a same-site custom domain for frontend and API, or a same-origin reverse proxy that forwards `/api` to the backend. No proxy or deployment configuration is implemented here. Vitest tests mock the session store and do not verify browser cookie policy; the KAN-66 Newman scenarios exercise profile persistence against an isolated local MongoDB database.
 
 For manual Postman verification, set `loginEmail` and `loginPassword` in the local environment to an existing verified development account, and ensure `frontendOrigin` matches `FRONTEND_ORIGIN`. Postman manages the session cookie automatically. Run **Login - Valid Account → Get Current User - Authenticated → Logout → Get Current User - After Logout**; expect `200 → 200 → 204 → 401`. The separate **Login - Invalid Password** request expects a generic `401 INVALID_CREDENTIALS`.
+
+To manually test name editing, log in with an isolated development account, then send `PATCH http://localhost:4000/api/auth/me` with `Content-Type: application/json`, `Origin: http://localhost:3000`, and the session cookie established by login. Try `{"firstName":"Updated"}`, `{"lastName":"Surname"}`, and `{"lastName":""}`. Follow each successful update with `GET http://localhost:4000/api/auth/me` to confirm persistence. The master Postman collection includes **Authentication → KAN-66 - About You Profile Name Editing**; provide `kan66TestEmail` and `kan66TestPassword` for a verified isolated development account before running it. The sequence includes unauthenticated, partial-update, persistence, clear-surname, validation, protected-field, and origin checks.
+
+**Frontend handoff for Ibrahim (KAN-66):** use the existing session and `GET /api/auth/me` profile. Submit only changed `firstName` and/or `lastName` to `PATCH /api/auth/me`; do not send account, role, household, or password fields. Preserve an omitted surname in display formatting, and treat a successful response as the authoritative updated safe profile.
+
+## Google account sign-in (KAN-62)
+
+`POST http://localhost:4000/api/auth/google` accepts a Google Identity Services ID-token credential. The backend verifies its signature and validates the configured client audience, issuer, expiration, stable Google `sub`, and verified email before looking up or creating an account. It then regenerates the existing MongoDB-backed `parentsos.sid` session; no JWT session or Gmail/Calendar permission is involved.
+
+```json
+{
+  "credential": "<Google Identity Services credential>",
+  "ageConfirmed": true,
+  "acceptTermsOfService": true,
+  "acceptPrivacyPolicy": true
+}
+```
+
+For a new account, all three confirmations must be `true`; the server records the configured `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` with acceptance timestamps. Returning accounts are looked up by the unique Google subject and do not need to resubmit registration consent. Success is `200` with `{ "data": { "user": { "id", "firstName", "lastName?", "email", "emailVerified" }, "isNewUser": true|false } }`; the response never contains the credential or Google subject. Invalid credentials return `401 GOOGLE_CREDENTIAL_INVALID`, missing new-account consent returns `400 GOOGLE_REGISTRATION_CONSENT_REQUIRED`, an incomplete provider name returns `400 GOOGLE_PROFILE_INCOMPLETE`, an existing email/password account or different Google identity returns `409 GOOGLE_ACCOUNT_CONFLICT`, and missing provider/policy configuration returns `503 GOOGLE_SIGN_IN_UNAVAILABLE`. Unapproved origins return `403 ORIGIN_NOT_ALLOWED`; unexpected server failures return `500 GOOGLE_SIGN_IN_FAILED`.
+
+Google identities are never linked to an existing account solely because the verified emails match. A conflicting user must sign in with their existing method; safe account linking remains a product decision and is not implemented. Email/password login, Gmail OAuth, and Calendar OAuth remain separate.
+
+**Google Cloud setup:** use an OAuth 2.0 **Web application** client. Add the exact frontend origins (for local development, `http://localhost:3000`) under **Authorized JavaScript origins**. Set the same client ID as `GOOGLE_OAUTH_CLIENT_ID` in the backend's private `.env`; do not put the client secret in frontend code or Postman. For an External consent screen in Testing mode, add the development Google account as a test user. Identity sign-in requests only `openid`, `email`, and `profile`; it does not need Gmail/Calendar scopes. Gmail and Calendar continue using their separately configured callback URLs.
+
+**Manual verification:** obtain a fresh `credential` from the Google Identity Services callback on an approved frontend origin; never put it in source control, the shared collection, chat, or logs. Set `googleSignInCredential` only in a private local Postman environment and set `baseUrl`/`frontendOrigin` to the local values. In **Authentication → Google Sign-In**, send **Sign In or Register with Google** first, then **Sign In Returning Google User**; the second request reuses the same credential and expects `isNewUser: false`. **Reject Invalid Google Credential** requires no setup. To verify the no-auto-link rule, use a Google identity whose verified email belongs to an existing email/password account; the endpoint must return `409` without creating or changing an account. No live Google account test is part of automated verification.
+
+**Frontend handoff for Ibrahim:** render a Google Identity Services button requesting only `openid email profile`; send its `credential` in the JSON body to `POST /api/auth/google`. For new users, collect explicit 18+ confirmation and Terms/Privacy acceptance and send the three boolean fields shown above. Send browser requests with credentials enabled so the `parentsos.sid` cookie is retained; use the standard safe `data.user` profile and `data.isNewUser` to continue onboarding. Handle `409 GOOGLE_ACCOUNT_CONFLICT` by directing the user to their existing sign-in method—do not merge accounts in the client.
 
 ## Household management API
 
@@ -256,7 +313,7 @@ Example create response:
 
 The owner status endpoint returns `{ "data": { "invitations": [ ... ], "coParent": null } }`. Invitation items contain the same safe metadata as above, with optional `acceptedAt`; a past membership is represented by `coParent` with status `removed`. The co-parent status is `accepted` or `removed` and contains the account's ID, email, first/last name, `acceptedAt`, and `removedAt`. Invitation lifecycle statuses are `pending`, `accepted`, `cancelled`, `expired`, and `closed`. The token and token hash are never included. Other server failures return operation-specific `500` codes: `HOUSEHOLD_INVITATION_FAILED`, `HOUSEHOLD_INVITATIONS_LOOKUP_FAILED`, `HOUSEHOLD_INVITATION_ACCEPTANCE_FAILED`, `HOUSEHOLD_INVITATION_CANCELLATION_FAILED`, or `COPARENT_REMOVAL_FAILED`.
 
-Set `FRONTEND_INVITATION_URL` in the private `.env` to the frontend acceptance page, for example `http://localhost:3000/accept-invitation` locally; production requires HTTPS. Resend uses the existing `RESEND_API_KEY` and `EMAIL_FROM`. The invitation link carries its one-time token in the URL fragment (`#token=...`), not the query string, so browsers do not send it to the frontend server in the HTTP request. The frontend should read and clear the fragment, then submit the token in the JSON body to the accept endpoint. No frontend page is implemented here.
+Set `FRONTEND_INVITATION_URL` in the private `.env` to the frontend acceptance page, for example `http://localhost:3000/accept-invitation` locally; production requires HTTPS. Resend uses the existing `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The invitation link carries its one-time token in the URL fragment (`#token=...`), not the query string, so browsers do not send it to the frontend server in the HTTP request. The frontend should read and clear the fragment, then submit the token in the JSON body to the accept endpoint. No frontend page is implemented here.
 
 ### Two-account Postman verification
 
@@ -283,13 +340,13 @@ Confirm that the configured MongoDB database is disposable or explicitly approve
 
 1. Create a Resend account, add a domain you control in the [Resend Domains dashboard](https://resend.com/domains), and publish the DNS records Resend provides until the domain is verified.
 2. Create an API key in the [Resend API Keys dashboard](https://resend.com/api-keys). Set `RESEND_API_KEY` in the ignored local `.env`; do not commit or share it.
-3. Set `EMAIL_FROM` to a sender address on the verified domain, such as `ParentSOS <no-reply@mail.your-domain.example>`.
+3. Set `RESEND_FROM_EMAIL` to a sender address on the verified domain, such as `notifications@your-domain.example`. A plain address is sent as `ParentSOS <notifications@your-domain.example>`; an already formatted sender such as `ParentSOS <notifications@your-domain.example>` is passed through without double-wrapping.
 4. Set `FRONTEND_VERIFICATION_URL` to the frontend verification page. The backend adds the raw token as a `token` query parameter. Set `FRONTEND_INVITATION_URL` to the frontend invitation-acceptance page; the backend adds the invitation token as a URL fragment. Production URLs must use HTTPS. Each page must submit its token to the corresponding existing endpoint.
-5. Configure `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS` and the existing registration policy versions. Email provider configuration is checked when sending, not at server startup.
+5. Configure `EMAIL_VERIFICATION_TOKEN_TTL_SECONDS` and the existing registration policy versions. If `RESEND_API_KEY` is configured, the backend validates `RESEND_FROM_EMAIL` at startup. Production startup requires a valid sender address and stops with a clear configuration error if it is missing or malformed. The API key remains private and is never logged.
 
 ### Local Postman testing
 
-Manual verification is required; automated tests do not connect to MongoDB or Resend. Configure `.env` for an approved development/disposable database, Resend, the frontend URL, and the existing registration consent versions. In a PowerShell session, configure a clearly synthetic test lifetime (not an approved production duration), then check the database and start the backend:
+Manual verification is required; automated tests do not connect to MongoDB or Resend. Configure `.env` for an approved development/disposable database, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` on the verified domain, the frontend URL, and the existing registration consent versions. In a PowerShell session, configure a clearly synthetic test lifetime (not an approved production duration), then check the database and start the backend:
 
 ```powershell
 $env:NODE_ENV = 'development'
@@ -299,6 +356,10 @@ npm run dev
 ```
 
 Import the master collection and local environment. To receive a real email, set the local `registrationEmailOverride` variable to a fresh address in an inbox you control and use a sender domain verified in your Resend account. The “Register valid account” prerequest uses this override when set; otherwise, it keeps generating a synthetic `.test` address. Registration stores the chosen address in `registeredEmail` and sends the first verification message automatically.
+
+For one controlled delivery check, start the backend on port `4000`, select the private **ParentSOS Local** Postman environment, set `registrationEmailOverride` to a fresh address you control, and send **Authentication → Registration → Register valid account** once. The endpoint does not require login and returns `201` with `emailVerified: false`; it sends the verification message after account creation. Do not run registration in a repeated or collection-wide test because the email address is unique. Open the Resend dashboard's **Emails** page and confirm the message shows sender `ParentSOS <notifications@parentsos.ai>` and a delivered/accepted status; then check that inbox (including spam). Postman's other requests and automated tests do not send real messages.
+
+If you already have an unverified development account, the alternative is **Authentication → Email Verification → Resend verification email** with `registeredEmail`, provided no challenge was sent in the last 60 seconds. It requires no session and returns generic `202`; it sends only if the account is eligible. A verified account does not receive a verification email from this endpoint.
 
 To test resend, wait at least 60 seconds after registration, then send **Authentication > Email Verification > Resend verification email**. The Postman test checks the generic `202` response; it does not assert delivery. Check the recipient inbox and spam folder. For verification through Postman, copy the `token` query value from the email link into the local `verificationToken` variable, then send “Verify valid token.” The frontend page must perform this same API call when a user opens the link.
 
@@ -735,14 +796,18 @@ All endpoints require the authenticated ParentSOS session cookie (`parentsos.sid
 | `GET /api/integrations/calendar/connections/:id/calendars` | `200` with available calendar `id`, `summary`, `primary`, `timeZone`, and `accessRole` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDARS_LIST_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections/:id/selected-calendars` | `200` with `{ "data": { "calendarIds": ["primary"] } }` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_SELECTION_FAILED` |
 | `PUT /api/integrations/calendar/connections/:id/selected-calendars` | `200` with saved `calendarIds`; body is `{"calendarIds":["primary"]}` | `400 CALENDAR_SELECTION_INVALID`, `400 CALENDAR_NOT_AVAILABLE`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `500 CALENDAR_SELECTION_FAILED` |
-| `GET /api/integrations/calendar/connections/:id/events?calendarId=primary&maxResults=10` | `200` with at most ten upcoming events | `400 CALENDAR_EVENTS_INVALID`, `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND` or `CALENDAR_NOT_SELECTED`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENTS_FAILED` |
+| `GET /api/integrations/calendar/connections/:id/events?calendarId=primary&maxResults=10` | `200` with one bounded page of events and optional `nextPageToken` | `400 CALENDAR_EVENTS_INVALID` or `CALENDAR_PAGE_TOKEN_INVALID`, `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND` or `CALENDAR_NOT_SELECTED`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENTS_FAILED` |
 | `DELETE /api/integrations/calendar/connections/:id` | `204`; deletes only the local Calendar connection | `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_DISCONNECT_FAILED` |
 
-`calendarIds` must be available to that Google account; an empty array clears the selection. Events may be requested only from a selected calendar. The response includes only event ID, summary, status, and start/end date/time fields; descriptions, locations, attendees, and full event bodies are neither returned nor stored. The API caps event retrieval at ten results.
+`calendarIds` must be available to that Google account; an empty array clears the selection. Events may be requested only from a selected calendar. `maxResults` is the page size: it defaults to 10 and accepts integers from 1 to 100. `timeMin` and `timeMax` are optional RFC3339 date-times; `timeMin` defaults to now and `timeMax`, when provided, must be later. `nextPageToken` is returned only when Google has another page; send it as `pageToken` with the same calendar, page size, and date range to continue. An invalid provider continuation token returns `400 CALENDAR_PAGE_TOKEN_INVALID`, so clients should restart at the first page. Existing consumers can continue reading `data.events` and ignore the optional token.
+
+The API requests chronological start-time ordering and expands recurring events into instances. The response includes only event ID, summary, status, and start/end date/time fields; descriptions, locations, attendees, and full event bodies are neither returned nor stored. Each request is bounded to at most 100 events; clients must paginate rather than request an unlimited result set.
 
 Calendar disconnect intentionally removes only the local Calendar connection and does **not** call Google's token revocation endpoint, because revocation can remove a shared Gmail grant for the same Google account. To revoke the Google app's overall grant, use the Google Account security settings; that can also affect Gmail.
 
-For browser verification, use the local helper and select **Google Calendar**, complete Google consent, then open the connections endpoint above. For Postman, log in there separately, then run **List Calendar Connections → List Available Calendars → Select Calendars → Get Selected Calendars → List Upcoming Events → Disconnect Calendar**. The collection automatically captures the first connected account ID and first available calendar ID. OAuth consent remains browser-only; Postman uses its own session cookie. Calendar access can become `reconnect_required` after expired/revoked authorization. Real provider access, MongoDB persistence, and browser behavior remain manual checks when credentials are configured.
+For browser verification, use the local helper and select **Google Calendar**, complete Google consent, then open the connections endpoint above. For existing connection checks, log in in Postman and run **Google Calendar Integration → List Calendar Connections → List Available Calendars → Get Selected Calendars → List Upcoming Events**. For KAN-65 pagination, use **KAN-65 - Calendar Event Pagination** in this order: **List Calendar Connections - KAN-65 setup → Get Selected Calendars - KAN-65 setup → Get Calendar Events - First Page → Get Calendar Events - Next Page**. The first two requests populate the existing collection variables; the first-page request sets a 90-day date range and captures the continuation token. If Google returns no next-page token, the next-page request is skipped. Ensure the signed-in development account has a connected Calendar and at least one selected calendar. OAuth consent remains browser-only; Postman uses its own session cookie. Calendar access can become `reconnect_required` after expired/revoked authorization. Real provider access, MongoDB persistence, and browser behavior remain manual checks when credentials are configured.
+
+**Frontend handoff for Ibrahim (KAN-65):** continue requesting selected calendars only. Fetch page one with `calendarId`, `maxResults` (1–100), and optional RFC3339 `timeMin`/`timeMax`; append `data.events` and request subsequent pages with `data.nextPageToken` as `pageToken`, preserving the same filters. Stop when `nextPageToken` is absent; on `400 CALENDAR_PAGE_TOKEN_INVALID`, restart at page one. The response remains `{ data: { events, nextPageToken? } }`; event fields and read-only access are unchanged.
 
 ### Available scripts
 
@@ -759,7 +824,7 @@ For browser verification, use the local helper and select **Google Calendar**, c
 
 ## Current milestone
 
-The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password authentication and MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only connection/selection APIs are implemented. Live Google consent, provider access, MongoDB credential persistence, and Postman verification remain manual tests requiring configured Google credentials. Google Sign-In, Calendar write access, background synchronization, and email-body processing are not implemented.
+The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password and Google Identity Services sign-in with MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only connection/selection APIs are implemented. Live Google sign-in, provider access, MongoDB credential persistence, and Postman verification remain manual tests requiring configured Google credentials. Calendar write access, background synchronization, and email-body processing are not implemented.
 
 ## Approved architecture
 

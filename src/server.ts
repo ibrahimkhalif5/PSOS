@@ -1,10 +1,11 @@
 import { app } from './app.js';
-import { config } from './config/env.js';
+import { config, validateResendSenderConfiguration } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { connectMongoDB, disconnectMongoDB } from './lib/mongodb.js';
 import { closeSessionStore } from './lib/session.js';
 
 const start = async () => {
+  validateResendSenderConfiguration();
   await connectMongoDB();
   const server = app.listen(config.PORT, () => {
     logger.info(`ParentSOS backend running on http://localhost:${config.PORT}`);

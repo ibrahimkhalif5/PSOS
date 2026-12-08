@@ -46,6 +46,7 @@ vi.mock('../services/gmailConnections.js', () => ({
 
 import { app } from '../app.js';
 import { logger } from '../lib/logger.js';
+import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
 
 const user = {
   id: '65f1a4b2c3d4e5f678901234',
@@ -112,6 +113,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('Gmail OAuth routes', () => {
@@ -177,6 +179,47 @@ describe('Gmail OAuth routes', () => {
     expect(replay.status).toBe(400);
     expect(replay.body.error.code).toBe('INVALID_OAUTH_STATE');
     expect(completeAuthorizationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs only a safe callback stage in development', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    completeAuthorizationMock.mockRejectedValue(
+      new OAuthCallbackFailure(
+        'token_exchange',
+        'Google OAuth callback processing failed.',
+        {
+          response: {
+            status: 400,
+            data: {
+              error: 'redirect_uri_mismatch',
+              error_description: 'private value'
+            }
+          }
+        }
+      )
+    );
+    const error = vi.spyOn(logger, 'error');
+    const client = await authenticatedClient();
+    const authorization = await client.get(
+      '/api/integrations/gmail/authorize'
+    );
+    const state = new URL(authorization.headers.location).searchParams.get(
+      'state'
+    );
+
+    const callback = await client
+      .get('/api/integrations/gmail/callback')
+      .query({ state, code: 'private-authorization-code' });
+
+    expect(callback.status).toBe(502);
+    expect(callback.body.error.code).toBe('GMAIL_OAUTH_FAILED');
+    expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
+    expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
+    expect(JSON.stringify(error.mock.calls)).not.toContain(
+      'private-authorization-code'
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain(state);
+    expect(JSON.stringify(error.mock.calls)).not.toContain('private value');
   });
 
   it('rejects expired state and state issued to a different browser session', async () => {

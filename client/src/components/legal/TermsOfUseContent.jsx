@@ -1,11 +1,15 @@
+import { Link, useLocation } from 'react-router-dom'
+
 export function TermsOfUseContent() {
+  const location = useLocation()
+  const privacyLink = <Link to={{ pathname: '/privacy-policy', search: location.search }} state={location.state}>Privacy Policy</Link>
   return (
     <article className="legal-policy legal-policy--terms" aria-labelledby="terms-of-use-title">
       <h1 id="terms-of-use-title">Terms of Use</h1>
 
       <h2>1. Agreement to these terms</h2>
       <p>These Terms of Use ("Terms") are an agreement between you and ParentSOS Inc., which operates ParentsOS ("ParentsOS," "we," "us"). They cover the ParentsOS website and app, and the family summaries and calendar entries we create for you. ParentsOS is an early version that we're testing with a small group of families.</p>
-      <p>By creating an account or using ParentsOS, you agree to these Terms and confirm that you have read our <a href="/privacy-policy">Privacy Policy</a>. If you don't agree, please don't use ParentsOS.</p>
+      <p>By creating an account or using ParentsOS, you agree to these Terms and confirm that you have read our {privacyLink}. If you don't agree, please don't use ParentsOS.</p>
 
       <h2>2. Your account</h2>
       <p><strong>Age.</strong> You must be 18 or older to create an account.</p>
@@ -23,7 +27,7 @@ export function TermsOfUseContent() {
       <h2>4. Information you add and connect</h2>
       <p><strong>Information you add.</strong> You can type or paste in details yourself, such as activities, appointments, tasks and messages from texts or group chats.</p>
       <p><strong>Connecting is your choice.</strong> You can also connect Gmail, Google Calendar or Microsoft Outlook. Nothing is connected unless you approve it on Google's or Microsoft's own screen, and you can disconnect at any time in ParentsOS settings or in your Google or Microsoft account.</p>
-      <p><strong>What we read.</strong> If you connect an account, ParentsOS looks for school notices, activities, deadlines, forms and appointment notices, plus anything else you ask it to look for. Our <a href="/privacy-policy">Privacy Policy</a> explains this in more detail.</p>
+      <p><strong>What we read.</strong> If you connect an account, ParentsOS looks for school notices, activities, deadlines, forms and appointment notices, plus anything else you ask it to look for. Our {privacyLink} explains this in more detail.</p>
       <p><strong>Google user data.</strong> ParentsOS's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
       <p><strong>Information about other people.</strong> Only add information about your children, partner, parents or others you care for that you have the right to share, for example as their parent, guardian or caregiver.</p>
       <p><strong>Children don't use ParentsOS directly.</strong> Accounts are for adults. We use information about children only to provide ParentsOS to you.</p>
@@ -48,9 +52,9 @@ export function TermsOfUseContent() {
       <p><strong>Other platforms.</strong> Google, Microsoft and other platforms you use have their own terms. We aren't responsible for their services, outages or changes.</p>
 
       <h2>8. Your content, your privacy and our rights</h2>
-      <p><strong>Your content stays yours.</strong> "Your content" means the information you add or connect. We use it only to create your family's summaries and calendar entries, run and support ParentsOS, and improve it, as our <a href="/privacy-policy">Privacy Policy</a> describes. We don't sell your information or use it for advertising.</p>
+      <p><strong>Your content stays yours.</strong> "Your content" means the information you add or connect. We use it only to create your family's summaries and calendar entries, run and support ParentsOS, and improve it, as our {privacyLink} describes. We don't sell your information or use it for advertising.</p>
       <p><strong>Improving accuracy.</strong> We may use information that has been de-identified, so it can't reasonably be linked to you or your family, to improve the accuracy of ParentsOS.</p>
-      <p><strong>Privacy.</strong> Our <a href="/privacy-policy">Privacy Policy</a> explains what we collect, why, how long we keep it and your choices.</p>
+      <p><strong>Privacy.</strong> Our {privacyLink} explains what we collect, why, how long we keep it and your choices.</p>
       <p><strong>Our rights.</strong> The ParentsOS name, logo, software and design belong to ParentSOS Inc. You may use ParentsOS for your own household while you follow these Terms.</p>
       <p><strong>Feedback.</strong> Your feedback helps shape ParentsOS. We may use your ideas and suggestions without owing you anything.</p>
 

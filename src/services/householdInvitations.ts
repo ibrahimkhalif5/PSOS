@@ -25,7 +25,7 @@ export interface HouseholdMemberStatus {
     id: string;
     email: string;
     firstName: string;
-    lastName: string;
+    lastName?: string;
   } | null;
   acceptedAt: Date;
   removedAt: Date | null;
@@ -642,7 +642,7 @@ export async function listHouseholdInvitationStatus(
             id: user._id.toString(),
             email: user.email,
             firstName: user.firstName,
-            lastName: user.lastName
+            ...(user.lastName ? { lastName: user.lastName } : {})
           }
         : null,
       acceptedAt: membership.acceptedAt,

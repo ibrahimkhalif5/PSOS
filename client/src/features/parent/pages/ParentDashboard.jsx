@@ -139,7 +139,7 @@ export default function ParentDashboard() {
           const available = Boolean(section?.status) && section.status !== 'not_implemented'
           return <article className="dashboard-activity-item" key={key}>
             <span className="dashboard-activity-icon"><CircleAlert size={15} /></span>
-             <div><b>{title}</b><p>{available ? `${section.items?.length ?? 0} items available` : section?.status === 'not_implemented' ? 'Coming soon.' : 'Unavailable right now.'}</p></div>
+             <div><b>{title}</b><p>{available ? `${section.items?.length ?? 0} items available` : section?.status === 'not_implemented' ? 'Not available yet — this backend section is not implemented.' : 'This section status was not returned.'}</p></div>
           </article>
         })}
       </div>

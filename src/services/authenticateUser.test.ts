@@ -6,7 +6,8 @@ import type {
 } from './authenticateUser.js';
 import {
   authenticateUserWithEmailPassword,
-  getAuthenticatedUserProfile
+  getAuthenticatedUserProfile,
+  updateAuthenticatedUserProfile
 } from './authenticateUser.js';
 
 const account: LoginAccountRecord = {
@@ -25,12 +26,20 @@ function makeDependencies(
   const findAccount = vi.fn(overrides.findAccount ?? (async () => account));
   const verifyPassword = vi.fn(overrides.verifyPassword ?? (async () => true));
   const findProfile = vi.fn(overrides.findProfile ?? (async () => account));
+  const updateProfile = vi.fn(overrides.updateProfile ?? (async () => account));
   const dependencies: AuthenticateUserDependencies = {
     findAccount,
     verifyPassword,
-    findProfile
+    findProfile,
+    updateProfile
   };
-  return { dependencies, findAccount, verifyPassword, findProfile };
+  return {
+    dependencies,
+    findAccount,
+    verifyPassword,
+    findProfile,
+    updateProfile
+  };
 }
 
 describe('authenticateUserWithEmailPassword', () => {
@@ -59,6 +68,29 @@ describe('authenticateUserWithEmailPassword', () => {
     );
     expect(JSON.stringify(result)).not.toContain('passwordHash');
     expect(JSON.stringify(result)).not.toContain('registrationMethod');
+  });
+
+  it('returns a safe first-name-only profile for an existing account without last name', async () => {
+    const { lastName: _lastName, ...firstNameOnlyAccount } = account;
+    const mocks = makeDependencies({
+      findAccount: async () => firstNameOnlyAccount
+    });
+
+    const result = await authenticateUserWithEmailPassword(
+      account.email,
+      'synthetic-password',
+      mocks.dependencies
+    );
+
+    expect(result).toEqual({
+      status: 'authenticated',
+      user: {
+        id: account._id.toString(),
+        firstName: 'Maya',
+        email: 'maya.chen@example.com',
+        emailVerified: true
+      }
+    });
   });
 
   it('returns one generic result when the password does not match', async () => {
@@ -149,6 +181,69 @@ describe('getAuthenticatedUserProfile', () => {
       lastName: account.lastName,
       email: account.email,
       emailVerified: true
+    });
+  });
+
+  describe('updateAuthenticatedUserProfile', () => {
+    it('updates and returns a safe profile without changing omitted fields', async () => {
+      const mocks = makeDependencies({
+        updateProfile: async () => ({ ...account, firstName: 'Taylor' })
+      });
+
+      await expect(
+        updateAuthenticatedUserProfile(
+          account._id.toString(),
+          { firstName: 'Taylor' },
+          mocks.dependencies
+        )
+      ).resolves.toEqual({
+        id: account._id.toString(),
+        firstName: 'Taylor',
+        lastName: 'Chen',
+        email: account.email,
+        emailVerified: true
+      });
+      expect(mocks.updateProfile).toHaveBeenCalledWith(
+        account._id.toString(),
+        { firstName: 'Taylor' }
+      );
+    });
+
+    it('returns a safe profile without lastName after the surname is cleared', async () => {
+      const { lastName: _lastName, ...firstNameOnlyAccount } = account;
+      const mocks = makeDependencies({
+        updateProfile: async () => firstNameOnlyAccount
+      });
+
+      await expect(
+        updateAuthenticatedUserProfile(
+          account._id.toString(),
+          { lastName: null },
+          mocks.dependencies
+        )
+      ).resolves.toEqual({
+        id: account._id.toString(),
+        firstName: account.firstName,
+        email: account.email,
+        emailVerified: true
+      });
+      expect(mocks.updateProfile).toHaveBeenCalledWith(
+        account._id.toString(),
+        { lastName: null }
+      );
+    });
+
+    it('does not attempt persistence for a malformed session user ID', async () => {
+      const mocks = makeDependencies();
+
+      await expect(
+        updateAuthenticatedUserProfile(
+          'not-an-object-id',
+          { firstName: 'Taylor' },
+          mocks.dependencies
+        )
+      ).resolves.toBeNull();
+      expect(mocks.updateProfile).not.toHaveBeenCalled();
     });
   });
 });

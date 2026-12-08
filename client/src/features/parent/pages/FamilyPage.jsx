@@ -5,6 +5,7 @@ import { createHousehold, getMyHousehold } from '../services/householdService'
 import { createFamilyMember, deleteFamilyMember, getFamilyMember, listFamilyMembers, updateFamilyMember } from '../services/familyMemberService'
 import { getDashboardData } from '../services/dashboardService'
 import { acceptHouseholdInvitation, cancelHouseholdInvitation, createHouseholdInvitation, getHouseholdInvitationStatus, removeHouseholdCoParent } from '../services/invitationService'
+import { getPendingInvitations, getVisibleInvitationHistory, isPendingInvitationForRemovedCoParent } from '../services/invitationPresentation'
 import { dismissToast, showError, showLoading, updateToast } from '../../../components/ui/notifications/toastService'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
 
@@ -53,21 +54,35 @@ export default function FamilyPage() {
   const [invitationEmail, setInvitationEmail] = useState('')
   const [invitationBusy, setInvitationBusy] = useState(false)
   const [invitationError, setInvitationError] = useState('')
+  const [clearedHistoryIds, setClearedHistoryIds] = useState(() => new Set())
+  const [historyClearNotice, setHistoryClearNotice] = useState('')
   const [acceptanceError, setAcceptanceError] = useState('')
   const [acceptanceCode, setAcceptanceCode] = useState('')
   const [acceptanceBusy, setAcceptanceBusy] = useState(false)
   const sharingRequestId = useRef(0)
+  const invitations = invitationStatus?.invitations ?? []
+  const pendingInvitations = getPendingInvitations(invitations)
+  const inconsistentPendingInvitations = pendingInvitations.filter((invitation) => isPendingInvitationForRemovedCoParent(invitation, invitationStatus?.coParent))
+  const completedInvitations = invitations.filter((invitation) => invitation.status !== 'pending')
+  const unclearedCompletedInvitations = completedInvitations.filter((invitation) => !clearedHistoryIds.has(invitation.id))
+  const visibleInvitations = getVisibleInvitationHistory(invitations, clearedHistoryIds)
+
+  function clearCompletedInvitationHistory() {
+    setClearedHistoryIds((current) => new Set([...current, ...unclearedCompletedInvitations.map((invitation) => invitation.id)]))
+    setHistoryClearNotice('Completed invitation history was cleared from this view only. The saved records have not been deleted.')
+  }
 
   const loadHouseholdSharing = useCallback(async () => {
     const requestId = ++sharingRequestId.current
+    setInvitationLoading(true)
+    setInvitationError('')
+    setInvitationStatus(null)
     try {
       const dashboard = await getDashboardData()
       if (requestId !== sharingRequestId.current) return
-      setInvitationError('')
       const role = dashboard.household?.role || null
       setHouseholdRole(role)
       if (role !== 'owner') {
-        setInvitationStatus(null)
         return
       }
       const status = await getHouseholdInvitationStatus()
@@ -125,28 +140,15 @@ export default function FamilyPage() {
 
   useEffect(() => {
     let active = true
-    const requestId = ++sharingRequestId.current
-    getDashboardData().then(async (dashboard) => {
-      if (!active || requestId !== sharingRequestId.current) return
-      const role = dashboard.household?.role || null
-      setHouseholdRole(role)
-      if (role === 'owner') {
-        const status = await getHouseholdInvitationStatus()
-        if (active && requestId === sharingRequestId.current) setInvitationStatus(status)
-      } else {
-        setInvitationStatus(null)
-      }
-      setInvitationError('')
-    }).catch((requestError) => {
-      if (active && requestId === sharingRequestId.current) {
-        setInvitationError(requestError.message)
-        if (requestError.status === 401) setHouseholdRole(null)
-      }
-    }).finally(() => {
-      if (active && requestId === sharingRequestId.current) setInvitationLoading(false)
+    Promise.resolve().then(() => {
+      if (active) return loadHouseholdSharing()
+      return undefined
     })
-    return () => { active = false; sharingRequestId.current += 1 }
-  }, [])
+    return () => {
+      active = false
+      sharingRequestId.current += 1
+    }
+  }, [loadHouseholdSharing])
 
   async function beginEdit(member) {
     setBusy(true)
@@ -249,6 +251,7 @@ export default function FamilyPage() {
 
   async function sendInvitation(event) {
     event.preventDefault()
+    if (invitationBusy || invitationLoading) return
     const email = invitationEmail.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       setInvitationError('Enter a valid email address (maximum 254 characters).')
@@ -265,7 +268,10 @@ export default function FamilyPage() {
     } catch (requestError) {
       const message = requestError.status === 503
         ? 'The invitation could not be emailed. Check that invitation email delivery is configured.'
-        : requestError.message
+        : requestError.code === 'HOUSEHOLD_INVITATION_CONFLICT'
+          ? 'There is already an active invitation or co-parent connection for this household. Cancel the pending invitation below or remove the current co-parent before trying again.'
+          : requestError.message
+      if (requestError.code === 'HOUSEHOLD_INVITATION_CONFLICT') await loadHouseholdSharing()
       setInvitationError(message)
       updateToast(toastId, 'error', 'Invitation Could Not Be Sent', message)
     } finally {
@@ -274,6 +280,7 @@ export default function FamilyPage() {
   }
 
   async function cancelInvitation(invitation) {
+    if (invitationBusy) return
     setInvitationError('')
     setInvitationBusy(true)
     const toastId = showLoading('Cancelling invitation…', 'Updating household access.')
@@ -283,8 +290,9 @@ export default function FamilyPage() {
       await loadHouseholdSharing()
     } catch (requestError) {
       const message = requestError.status === 409
-        ? 'This invitation is no longer pending and cannot be cancelled.'
+        ? 'This invitation is no longer active. Invitation history has been refreshed; contact support if its status still looks incorrect.'
         : requestError.message
+      if (requestError.status === 409) await loadHouseholdSharing()
       setInvitationError(message)
       updateToast(toastId, 'error', 'Invitation Could Not Be Cancelled', message)
     } finally {
@@ -299,7 +307,7 @@ export default function FamilyPage() {
     try {
       await removeHouseholdCoParent()
       updateToast(toastId, 'success', 'Co-parent Removed', 'Household access was removed.')
-      await loadHouseholdSharing()
+      await Promise.all([loadFamily(), loadHouseholdSharing()])
     } catch (requestError) {
       setInvitationError(requestError.message)
       updateToast(toastId, 'error', 'Co-parent Could Not Be Removed', requestError.message)
@@ -411,30 +419,43 @@ export default function FamilyPage() {
             <div className="household-sharing-heading"><h3>Co-parent access</h3><small>Invitation links expire after seven days.</small></div>
             {invitationLoading && <p className="parent-inline-notice" role="status">Loading invitation status…</p>}
             {invitationError && <p className="parent-form-message is-error" role="alert">{invitationError}</p>}
-            {invitationStatus?.coParent && <div className="coparent-summary">
+            {invitationStatus?.coParent?.status === 'accepted' && <div className="coparent-summary">
               <div><b>{invitationStatus.coParent.user ? `${invitationStatus.coParent.user.firstName} ${invitationStatus.coParent.user.lastName}`.trim() : 'Co-parent account'}</b><small>{invitationStatus.coParent.user?.email || 'Account details unavailable'} · {invitationStatus.coParent.status}</small><small>Accepted {formatDate(invitationStatus.coParent.acceptedAt)}{invitationStatus.coParent.removedAt ? ` · Removed ${formatDate(invitationStatus.coParent.removedAt)}` : ''}</small></div>
-              {invitationStatus.coParent.status === 'accepted' && <button className="account-action" type="button" disabled={invitationBusy} onClick={() => setConfirmation({ kind: 'remove-coparent' })}>Remove co-parent</button>}
+              <button className="account-action" type="button" disabled={invitationBusy} onClick={() => setConfirmation({ kind: 'remove-coparent' })}>Remove co-parent</button>
             </div>}
+            {invitationStatus?.coParent?.status === 'removed' && <p className="parent-inline-notice" role="status">No co-parent is currently connected.</p>}
             {invitationStatus?.coParent?.status === 'accepted'
-              ? <p className="parent-inline-notice" role="status">A co-parent is already connected. Remove that access before inviting another adult.</p>
-              : invitationStatus?.invitations?.some((item) => item.status === 'pending')
-                ? <p className="parent-inline-notice" role="status">A co-parent invitation is already pending. Cancel it before sending another.</p>
-                : <form className="household-invitation-form" onSubmit={sendInvitation}>
-                  <label htmlFor="coparent-email">Invite another adult by email</label>
-                  <div className="invite-input-row"><input id="coparent-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} placeholder="name@example.ca" maxLength={254} required disabled={invitationBusy} /><button className="button small-parent-button" type="submit" disabled={invitationBusy}>{invitationBusy ? 'Sending…' : 'Invite'}</button></div>
-                </form>}
-            <details className="household-invitation-history">
+              ? <p className="parent-inline-notice" role="status">A co-parent is connected. Remove that household access before inviting a replacement.</p>
+              : <>
+                {pendingInvitations.length > 0 && <p className="parent-inline-notice" role="status">One invitation can be active at a time. Cancel the current invitation below before sending another.</p>}
+                {inconsistentPendingInvitations.length > 0 && <p className="parent-inline-notice" role="status">An older invitation for this removed parent is still listed as pending. Cancel it below before sending a new invitation.</p>}
+                <form className="household-invitation-form" onSubmit={sendInvitation}>
+                  <label htmlFor="coparent-email">Invite another parent by email</label>
+                  <div className="invite-input-row"><input id="coparent-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} placeholder="name@example.ca" maxLength={254} required disabled={invitationBusy || invitationLoading} /><button className="button small-parent-button" type="submit" disabled={invitationBusy || invitationLoading}>{invitationBusy ? 'Sending…' : 'Invite parent'}</button></div>
+                </form>
+              </>}
+            <details className="household-invitation-history" open={pendingInvitations.length > 0}>
               <summary className="household-invitation-history-summary">
                 <span>Invitation history</span>
-                <span className="household-invitation-history-count">{invitationStatus?.invitations?.length ?? 0}</span>
+                <span className="household-invitation-history-count">{visibleInvitations.length}</span>
                 <ChevronDown size={15} aria-hidden="true" />
               </summary>
               <div className="household-invitation-history-content">
-              {!invitationLoading && (invitationStatus?.invitations?.length ?? 0) === 0 && <p className="dashboard-empty-copy">No invitations yet.</p>}
-              {invitationStatus?.invitations?.map((invitation) => <div className="household-invitation-row" key={invitation.id}>
-                <div><b>{invitation.email}</b><small><span className={`invitation-status invitation-${invitation.status}`}>{invitation.status.replaceAll('_', ' ')}</span> · Sent {formatDate(invitation.createdAt)} · Expires {formatDate(invitation.expiresAt)}</small></div>
+              {unclearedCompletedInvitations.length > 0 && <div className="household-invitation-history-toolbar">
+                <button className="account-action" type="button" onClick={clearCompletedInvitationHistory} disabled={invitationLoading}>Clear</button>
+              </div>}
+              {historyClearNotice && <p className="parent-inline-notice" role="status">{historyClearNotice}</p>}
+              {invitationLoading && <p className="dashboard-empty-copy" role="status">Refreshing invitation status…</p>}
+              {!invitationLoading && invitations.length === 0 && <p className="dashboard-empty-copy">No invitations yet.</p>}
+              {!invitationLoading && invitations.length > 0 && visibleInvitations.length === 0 && <p className="dashboard-empty-copy">Completed history is cleared from this view.</p>}
+              {visibleInvitations.map((invitation) => {
+                const statusLabel = isPendingInvitationForRemovedCoParent(invitation, invitationStatus?.coParent)
+                  ? 'needs review'
+                  : invitation.status.replaceAll('_', ' ')
+                return <div className="household-invitation-row" key={invitation.id}>
+                <div><b>{invitation.email}</b><small><span className={`invitation-status invitation-${invitation.status}`}>{statusLabel}</span> · Sent {formatDate(invitation.createdAt)} · Expires {formatDate(invitation.expiresAt)}</small></div>
                 {invitation.status === 'pending' && <button className="account-action" type="button" disabled={invitationBusy} onClick={() => setConfirmation({ kind: 'cancel-invitation', invitation })}>Cancel</button>}
-              </div>)}
+              </div>})}
               </div>
             </details>
           </div>}

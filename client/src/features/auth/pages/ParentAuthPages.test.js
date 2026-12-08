@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import ParentLogin from './ParentLogin'
 import ParentRegister from './ParentRegister'
+import ForgotPassword from './ForgotPassword'
 
 function renderInRouter(element, initialEntry) {
   return renderToStaticMarkup(createElement(
@@ -40,9 +41,9 @@ describe('parent authentication pages', () => {
     expect(markup).not.toContain('Last name <span class="registration-required-indicator"')
     expect(markup).toContain('I&#x27;m 18 or older.')
     expect(markup).toContain('Terms of Use')
-    expect(markup).toContain('href="/terms-of-service"')
+    expect(markup).toContain('href="/terms-of-service?returnTo=%2Fregister"')
     expect(markup).toContain('Privacy Policy')
-    expect(markup).toContain('href="/privacy-policy"')
+    expect(markup).toContain('href="/privacy-policy?returnTo=%2Fregister"')
     expect(markup).toContain('<fieldset class="registration-fields">')
     expect(markup).toContain('name="ageConfirmed"')
     expect(markup).toContain('type="checkbox" required="" name="ageConfirmed"')
@@ -50,6 +51,10 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('class="button parent-submit" type="submit" disabled=""')
     expect(markup).toContain('Continue with Google')
     expect(markup).toContain('Continue with Apple')
+    expect(markup).toContain('parent-social-google-wrap')
+    expect(markup).toContain('parent-social-apple')
+    expect(markup).toContain('disabled="" title="Apple sign-in is not available yet."')
+    expect(markup).not.toContain('VITE_GOOGLE_CLIENT_ID')
     expect(markup).toContain('OR SIGN UP WITH')
     expect(markup).toContain('Already have an account?')
     expect(markup.indexOf('Create account')).toBeLessThan(markup.indexOf('OR SIGN UP WITH'))
@@ -71,9 +76,10 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('parent-auth-page-login')
     expect(markup).toContain('Welcome back')
     expect(markup).toContain('Your family space is ready when you are.')
-    expect(markup).not.toContain('Continue with Google')
+    expect(markup).toContain('Continue with Google')
     expect(markup).not.toContain('Continue with Apple')
-    expect(markup).not.toContain('OR CONTINUE WITH EMAIL')
+    expect(markup).not.toContain('VITE_GOOGLE_CLIENT_ID')
+    expect(markup).toContain('parent-auth-divider')
     expect(markup).toContain('autoComplete="email"')
     expect(markup).toContain('autoComplete="current-password"')
     expect(markup).toContain('Forgot password?')
@@ -84,5 +90,15 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('aria-pressed="false"')
     expect(markup).not.toContain('parent-auth-page-split')
     expect(markup).not.toContain('Remember me')
+  })
+
+  it('returns from Forgot Password to the validated source page when supplied', () => {
+    const markup = renderInRouter(createElement(ForgotPassword), {
+      pathname: '/forgot-password',
+      state: { email: 'parent@example.test', returnTo: { pathname: '/parent/settings' } },
+    })
+
+    expect(markup).toContain('href="/parent/settings"')
+    expect(markup).toContain('Back to Account Settings')
   })
 })

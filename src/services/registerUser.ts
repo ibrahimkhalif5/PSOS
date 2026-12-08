@@ -56,7 +56,7 @@ export async function registerUser(
   try {
     const user = await dependencies.persistUser({
       firstName: input.firstName,
-      lastName: input.lastName,
+      ...(input.lastName ? { lastName: input.lastName } : {}),
       email: input.email,
       passwordHash,
       registrationMethod: 'email_password',

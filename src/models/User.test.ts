@@ -32,19 +32,30 @@ describe('User model', () => {
     expect(userSchema.options.timestamps).toBe(true);
   });
 
-  it('requires non-empty first and last names', async () => {
-    const missingNames = new UserModel({
+  it('requires a non-empty first name', async () => {
+    const missingFirstName = new UserModel({
       ...validEmailUser,
       firstName: ' ',
-      lastName: ''
+      lastName: undefined
     });
 
-    await expect(missingNames.validate()).rejects.toMatchObject({
-      errors: {
-        firstName: expect.anything(),
-        lastName: expect.anything()
-      }
+    await expect(missingFirstName.validate()).rejects.toMatchObject({
+      errors: { firstName: expect.anything() }
     });
+  });
+
+  it('accepts a user without a last name while preserving full-name users', async () => {
+    const firstNameOnlyUser = new UserModel({
+      ...validEmailUser,
+      lastName: undefined
+    });
+
+    await expect(firstNameOnlyUser.validate()).resolves.toBeUndefined();
+    expect(firstNameOnlyUser.lastName).toBeUndefined();
+
+    const existingFullNameUser = new UserModel(validEmailUser);
+    await expect(existingFullNameUser.validate()).resolves.toBeUndefined();
+    expect(existingFullNameUser.lastName).toBe('Chen');
   });
 
   it('rejects invalid email formats', async () => {
@@ -72,6 +83,27 @@ describe('User model', () => {
 
     expect(emailIndex?.[1].unique).toBe(true);
     expect(emailIndex?.[1].name).toBe('email_unique');
+  });
+
+  it('stores Google subjects in a unique sparse index and omits them from serialization', () => {
+    const googleIndex = userSchema
+      .indexes()
+      .find(([fields]) => fields.googleSubject === 1);
+    const user = new UserModel({
+      ...validEmailUser,
+      registrationMethod: 'google',
+      passwordHash: undefined,
+      googleSubject: 'google-subject-123'
+    });
+
+    expect(googleIndex?.[1]).toMatchObject({
+      unique: true,
+      sparse: true,
+      name: 'google_subject_unique'
+    });
+    expect(userSchema.path('googleSubject').options.select).toBe(false);
+    expect(user.toObject()).not.toHaveProperty('googleSubject');
+    expect(JSON.stringify(user)).not.toContain('google-subject-123');
   });
 
   it('allows a Google account without a password hash', async () => {

@@ -11,7 +11,7 @@ import {
 
 const configuration: EmailDeliveryConfiguration = {
   apiKey: 're_test_synthetic_key',
-  from: 'ParentSOS <no-reply@example.test>',
+  from: 'ParentSOS <notifications@parentsos.ai>',
   frontendVerificationUrl: 'https://app.example.test/verify-email?source=registration'
 };
 
@@ -48,7 +48,7 @@ describe('verification email delivery', () => {
     const [apiKey, message] = firstCall;
     expect(apiKey).toBe(configuration.apiKey);
     expect(message).toMatchObject({
-      from: configuration.from,
+      from: 'ParentSOS <notifications@parentsos.ai>',
       to: ['maya@example.test'],
       subject: 'Verify your ParentSOS email address'
     });
@@ -81,8 +81,18 @@ describe('verification email delivery', () => {
 
   it('requires configured Resend credentials, sender, and frontend URL', () => {
     expect(() => getEmailDeliveryConfiguration({})).toThrow(
-      'Email delivery configuration is incomplete.'
+      'RESEND_FROM_EMAIL must be configured'
     );
+  });
+
+  it('uses the verified ParentSOS sender from Resend environment configuration', () => {
+    expect(
+      getEmailDeliveryConfiguration({
+        RESEND_API_KEY: 're_test_synthetic_key',
+        RESEND_FROM_EMAIL: 'notifications@parentsos.ai',
+        FRONTEND_VERIFICATION_URL: 'http://localhost:3000/verify-email'
+      }).from
+    ).toBe('ParentSOS <notifications@parentsos.ai>');
   });
 
   it('requires HTTPS frontend links in production', () => {
@@ -90,7 +100,7 @@ describe('verification email delivery', () => {
       getEmailDeliveryConfiguration(
         {
           RESEND_API_KEY: 're_test_synthetic_key',
-          EMAIL_FROM: 'ParentSOS <no-reply@example.test>',
+          RESEND_FROM_EMAIL: 'notifications@parentsos.ai',
           FRONTEND_VERIFICATION_URL: 'http://app.example.test/verify-email'
         },
         'production'

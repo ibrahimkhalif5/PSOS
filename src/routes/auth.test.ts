@@ -4,19 +4,27 @@ import request from 'supertest';
 const {
   registerUserMock,
   authenticateUserMock,
+  authenticateWithGoogleMock,
   getAuthenticatedUserProfileMock,
+  updateAuthenticatedUserProfileMock,
   verifyEmailTokenMock,
   createEmailVerificationChallengeMock,
   requestVerificationEmailMock,
-  sendVerificationEmailMock
+  sendVerificationEmailMock,
+  requestPasswordResetMock,
+  completePasswordResetMock
 } = vi.hoisted(() => ({
   registerUserMock: vi.fn(),
   authenticateUserMock: vi.fn(),
+  authenticateWithGoogleMock: vi.fn(),
   getAuthenticatedUserProfileMock: vi.fn(),
+  updateAuthenticatedUserProfileMock: vi.fn(),
   verifyEmailTokenMock: vi.fn(),
   createEmailVerificationChallengeMock: vi.fn(),
   requestVerificationEmailMock: vi.fn(),
-  sendVerificationEmailMock: vi.fn()
+  sendVerificationEmailMock: vi.fn(),
+  requestPasswordResetMock: vi.fn(),
+  completePasswordResetMock: vi.fn()
 }));
 
 vi.mock('../services/registerUser.js', () => ({
@@ -25,7 +33,12 @@ vi.mock('../services/registerUser.js', () => ({
 
 vi.mock('../services/authenticateUser.js', () => ({
   authenticateUserWithEmailPassword: authenticateUserMock,
-  getAuthenticatedUserProfile: getAuthenticatedUserProfileMock
+  getAuthenticatedUserProfile: getAuthenticatedUserProfileMock,
+  updateAuthenticatedUserProfile: updateAuthenticatedUserProfileMock
+}));
+
+vi.mock('../services/googleIdentity.js', () => ({
+  authenticateWithGoogle: authenticateWithGoogleMock
 }));
 
 vi.mock('../services/emailVerificationTokens.js', () => ({
@@ -44,8 +57,14 @@ vi.mock('../services/verifyEmail.js', () => ({
   verifyEmailToken: verifyEmailTokenMock
 }));
 
+vi.mock('../services/passwordReset.js', () => ({
+  requestPasswordReset: requestPasswordResetMock,
+  completePasswordReset: completePasswordResetMock
+}));
+
 import { app } from '../app.js';
 import { logger } from '../lib/logger.js';
+import { passwordResetRateLimiter } from '../lib/passwordResetRateLimit.js';
 
 function registrationBody() {
   return {
@@ -62,15 +81,202 @@ function registrationBody() {
 beforeEach(() => {
   registerUserMock.mockReset();
   authenticateUserMock.mockReset();
+  authenticateWithGoogleMock.mockReset();
   getAuthenticatedUserProfileMock.mockReset();
+  updateAuthenticatedUserProfileMock.mockReset();
   verifyEmailTokenMock.mockReset();
   createEmailVerificationChallengeMock.mockReset();
   requestVerificationEmailMock.mockReset();
   sendVerificationEmailMock.mockReset();
+  requestPasswordResetMock.mockReset();
+  completePasswordResetMock.mockReset();
+  passwordResetRateLimiter.clear();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  passwordResetRateLimiter.clear();
+});
+
+describe('POST /api/auth/google', () => {
+  const user = {
+    id: '65f1a4b2c3d4e5f678901234',
+    firstName: 'Maya',
+    lastName: 'Chen',
+    email: 'maya.chen@example.com',
+    emailVerified: true
+  };
+  const body = {
+    credential: 'synthetic-google-id-token',
+    ageConfirmed: true,
+    acceptTermsOfService: true,
+    acceptPrivacyPolicy: true
+  };
+
+  it('creates a cookie session for a verified Google identity', async () => {
+    authenticateWithGoogleMock.mockResolvedValue({
+      status: 'authenticated',
+      user,
+      isNewUser: true
+    });
+    getAuthenticatedUserProfileMock.mockResolvedValue(user);
+    const client = request.agent(app);
+
+    const signIn = await client
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(signIn.status).toBe(200);
+    expect(signIn.body).toEqual({ data: { user, isNewUser: true } });
+    expect(String(signIn.headers['set-cookie'])).toContain('parentsos.sid=');
+    expect(authenticateWithGoogleMock).toHaveBeenCalledWith(body);
+    expect(JSON.stringify(signIn.body)).not.toContain('synthetic-google-id-token');
+    expect(JSON.stringify(signIn.body)).not.toContain('googleSubject');
+
+    const currentUser = await client.get('/api/auth/me');
+    expect(currentUser.status).toBe(200);
+    expect(currentUser.body).toEqual({ data: { user } });
+  });
+
+  it('rejects unapproved origins and invalid request shapes', async () => {
+    const unapprovedOrigin = await request(app)
+      .post('/api/auth/google')
+      .set('Origin', 'https://attacker.example')
+      .send(body);
+    const unexpectedField = await request(app)
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send({ ...body, role: 'admin' });
+
+    expect(unapprovedOrigin.status).toBe(403);
+    expect(unapprovedOrigin.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(unexpectedField.status).toBe(400);
+    expect(unexpectedField.body.error.code).toBe('VALIDATION_ERROR');
+    expect(authenticateWithGoogleMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['invalid-credential', 401, 'GOOGLE_CREDENTIAL_INVALID'],
+    ['consent-required', 400, 'GOOGLE_REGISTRATION_CONSENT_REQUIRED'],
+    ['account-conflict', 409, 'GOOGLE_ACCOUNT_CONFLICT'],
+    ['profile-incomplete', 400, 'GOOGLE_PROFILE_INCOMPLETE'],
+    ['configuration-missing', 503, 'GOOGLE_SIGN_IN_UNAVAILABLE'],
+    ['policy-configuration-missing', 503, 'GOOGLE_SIGN_IN_UNAVAILABLE']
+  ])('returns a controlled response for %s', async (status, httpStatus, code) => {
+    authenticateWithGoogleMock.mockResolvedValue({ status });
+
+    const response = await request(app)
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(response.status).toBe(httpStatus);
+    expect(response.body.error.code).toBe(code);
+  });
+});
+
+describe('POST /api/auth/forgot-password', () => {
+  it('returns the same generic response for valid account lookup outcomes', async () => {
+    const body = { email: '  Parent@Example.TEST  ' };
+    const first = await request(app)
+      .post('/api/auth/forgot-password')
+      .send(body);
+    const second = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'unknown@example.test' });
+
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(first.body).toEqual(second.body);
+    expect(first.body.message).not.toContain('parent@example.test');
+    expect(requestPasswordResetMock).toHaveBeenNthCalledWith(
+      1,
+      'parent@example.test'
+    );
+    expect(requestPasswordResetMock).toHaveBeenNthCalledWith(
+      2,
+      'unknown@example.test'
+    );
+  });
+
+  it('rejects invalid addresses and unexpected fields', async () => {
+    const invalidEmail = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'not-an-email' });
+    const extraField = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'parent@example.test', role: 'admin' });
+
+    expect(invalidEmail.status).toBe(400);
+    expect(invalidEmail.body.error.details.email).toBeDefined();
+    expect(extraField.status).toBe(400);
+    expect(extraField.body.error.details.body).toBeDefined();
+    expect(requestPasswordResetMock).not.toHaveBeenCalled();
+  });
+
+  it('rate limits repeated requests from the same IP', async () => {
+    for (let index = 0; index < 10; index += 1) {
+      const response = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ email: 'parent@example.test' });
+      expect(response.status).toBe(202);
+    }
+
+    const limited = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'parent@example.test' });
+
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('PASSWORD_RESET_RATE_LIMITED');
+    expect(requestPasswordResetMock).toHaveBeenCalledTimes(10);
+  });
+});
+
+describe('POST /api/auth/reset-password', () => {
+  const token = Buffer.alloc(32, 7).toString('base64url');
+
+  it('completes a valid reset without returning the raw token', async () => {
+    completePasswordResetMock.mockResolvedValue({ status: 'reset' });
+
+    const response = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token, newPassword: 'new-password-63' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.message).toBe('Password has been reset successfully.');
+    expect(JSON.stringify(response.body)).not.toContain(token);
+    expect(completePasswordResetMock).toHaveBeenCalledWith(
+      token,
+      'new-password-63'
+    );
+  });
+
+  it('returns one generic error for expired, reused, and invalid tokens', async () => {
+    completePasswordResetMock.mockResolvedValue({ status: 'invalid-token' });
+    const response = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token, newPassword: 'new-password-63' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_PASSWORD_RESET_TOKEN');
+    expect(response.body.error.message).toContain('invalid, expired, or');
+  });
+
+  it('validates password policy and rejects unexpected fields', async () => {
+    const shortPassword = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token, newPassword: 'short' });
+    const extraField = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token, newPassword: 'new-password-63', email: 'parent@example.test' });
+
+    expect(shortPassword.status).toBe(400);
+    expect(shortPassword.body.error.details.newPassword).toBeDefined();
+    expect(extraField.status).toBe(400);
+    expect(extraField.body.error.details.body).toBeDefined();
+    expect(completePasswordResetMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/auth/login', () => {
@@ -212,6 +418,125 @@ describe('GET /api/auth/me and POST /api/auth/logout', () => {
   });
 });
 
+describe('PATCH /api/auth/me', () => {
+  const user = {
+    id: '65f1a4b2c3d4e5f678901234',
+    firstName: 'Maya',
+    lastName: 'Chen',
+    email: 'maya.chen@example.com',
+    emailVerified: true
+  };
+
+  async function createAuthenticatedClient() {
+    authenticateUserMock.mockResolvedValue({ status: 'authenticated', user });
+    const client = request.agent(app);
+    const login = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: user.email, password: 'P@ssw0rd-Example' });
+    expect(login.status).toBe(200);
+    return client;
+  }
+
+  it('requires an authenticated session', async () => {
+    const response = await request(app)
+      .patch('/api/auth/me')
+      .set('Origin', 'http://localhost:3000')
+      .send({ firstName: 'Taylor' });
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+    expect(updateAuthenticatedUserProfileMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unapproved origin', async () => {
+    const response = await request(app)
+      .patch('/api/auth/me')
+      .set('Origin', 'https://attacker.example')
+      .send({ firstName: 'Taylor' });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(updateAuthenticatedUserProfileMock).not.toHaveBeenCalled();
+  });
+
+  it('updates one name and returns the safe profile shape', async () => {
+    const updatedUser = { ...user, firstName: 'Taylor' };
+    updateAuthenticatedUserProfileMock.mockResolvedValue(updatedUser);
+    const client = await createAuthenticatedClient();
+
+    const response = await client
+      .patch('/api/auth/me')
+      .set('Origin', 'http://localhost:3000')
+      .send({ firstName: ' Taylor ' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ data: { user: updatedUser } });
+    expect(updateAuthenticatedUserProfileMock).toHaveBeenCalledWith(
+      user.id,
+      { firstName: 'Taylor' }
+    );
+  });
+
+  it('clears lastName when the request supplies a blank value', async () => {
+    const { lastName: _lastName, ...firstNameOnlyUser } = user;
+    updateAuthenticatedUserProfileMock.mockResolvedValue(firstNameOnlyUser);
+    const client = await createAuthenticatedClient();
+
+    const response = await client
+      .patch('/api/auth/me')
+      .set('Origin', 'http://localhost:3000')
+      .send({ lastName: '  ' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.user).toEqual(firstNameOnlyUser);
+    expect(response.body.data.user).not.toHaveProperty('lastName');
+    expect(updateAuthenticatedUserProfileMock).toHaveBeenCalledWith(
+      user.id,
+      { lastName: null }
+    );
+  });
+
+  it.each([
+    {
+      name: 'blank firstName',
+      body: { firstName: '  ' },
+      field: 'firstName'
+    },
+    {
+      name: 'invalid firstName type',
+      body: { firstName: 42 },
+      field: 'firstName'
+    },
+    {
+      name: 'invalid lastName type',
+      body: { lastName: 42 },
+      field: 'lastName'
+    },
+    {
+      name: 'protected fields',
+      body: { firstName: 'Taylor', role: 'admin' },
+      field: 'body'
+    },
+    {
+      name: 'empty update',
+      body: {},
+      field: 'body'
+    }
+  ])('rejects $name without calling the update service', async ({ body, field }) => {
+    const client = await createAuthenticatedClient();
+    const response = await client
+      .patch('/api/auth/me')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error.details[field]).toEqual(expect.any(String));
+    expect(updateAuthenticatedUserProfileMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/auth/register', () => {
   it('returns a safe success response for a created account', async () => {
     registerUserMock.mockResolvedValue({
@@ -296,10 +621,45 @@ describe('POST /api/auth/register', () => {
     expect(registerUserMock).not.toHaveBeenCalled();
   });
 
-  it('rejects a missing last name', async () => {
+  it.each([
+    ['omitted', undefined],
+    ['blank', '   ']
+  ])('accepts a %s last name during registration', async (_label, lastName) => {
+    registerUserMock.mockResolvedValue({
+      status: 'created',
+      id: '65f1a4b2c3d4e5f678901234',
+      email: 'maya.chen@example.com'
+    });
+    createEmailVerificationChallengeMock.mockResolvedValue({
+      rawToken: 'synthetic-raw-verification-token'
+    });
+    const body = { ...registrationBody(), lastName };
+
+    const response = await request(app).post('/api/auth/register').send(body);
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.user.emailVerified).toBe(false);
+    const registrationInput = registerUserMock.mock.calls[0]?.[0];
+    expect(registrationInput).toMatchObject({
+      firstName: 'Maya',
+      email: 'maya.chen@example.com',
+      password: body.password,
+      ageConfirmed: true,
+      acceptTermsOfService: true,
+      acceptPrivacyPolicy: true
+    });
+    expect(registrationInput).not.toHaveProperty('lastName');
+    expect(createEmailVerificationChallengeMock).toHaveBeenCalledOnce();
+    expect(sendVerificationEmailMock).toHaveBeenCalledWith(
+      'maya.chen@example.com',
+      'synthetic-raw-verification-token'
+    );
+  });
+
+  it('rejects a non-string last name', async () => {
     const response = await request(app)
       .post('/api/auth/register')
-      .send({ ...registrationBody(), lastName: '' });
+      .send({ ...registrationBody(), lastName: 42 });
 
     expect(response.status).toBe(400);
     expect(response.body.error.details.lastName).toBeDefined();

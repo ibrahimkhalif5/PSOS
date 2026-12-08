@@ -71,6 +71,7 @@ import {
   getGmailSenders,
   listGmailConnections,
   matchesGmailMonitoringPreferences,
+  GmailConnectionAlreadyLinkedError,
   saveGmailAuthorization,
   updateGmailPreferences
 } from './gmailConnections.js';
@@ -134,6 +135,52 @@ describe('Gmail connection storage and access', () => {
     expect(update.$set).not.toHaveProperty('encryptedRefreshToken');
     expect(summary.email).toBe('parent@example.com');
     expect(summary).not.toHaveProperty('encryptedAccessToken');
+  });
+
+  it('retries a same-owner duplicate-key race without changing global uniqueness', async () => {
+    findOneAndUpdateMock
+      .mockRejectedValueOnce({ code: 11000, keyPattern: { email: 1 } })
+      .mockResolvedValueOnce({
+        _id: new Types.ObjectId(connectionId),
+        email: 'parent@example.com',
+        status: 'connected',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+    const lean = vi.fn().mockResolvedValue({ user: new Types.ObjectId(ownerId) });
+    const select = vi.fn().mockReturnValue({ lean });
+    findOneMock.mockReturnValue({ select });
+
+    const summary = await saveGmailAuthorization(ownerId, 'parent@example.com', {
+      access_token: 'access-token'
+    });
+
+    expect(summary.email).toBe('parent@example.com');
+    expect(findOneAndUpdateMock).toHaveBeenCalledTimes(2);
+    expect(findOneMock).toHaveBeenCalledWith({ email: 'parent@example.com' });
+    expect(select).toHaveBeenCalledWith('user');
+  });
+
+  it('rejects a duplicate mailbox owned by another ParentSOS user without exposing identity', async () => {
+    findOneAndUpdateMock.mockRejectedValue({
+      code: 11000,
+      keyPattern: { email: 1 },
+      keyValue: { email: 'private@example.com' }
+    });
+    const lean = vi.fn().mockResolvedValue({
+      user: new Types.ObjectId('65f1a4b2c3d4e5f678901235')
+    });
+    const select = vi.fn().mockReturnValue({ lean });
+    findOneMock.mockReturnValue({ select });
+
+    const failure = await saveGmailAuthorization(ownerId, 'parent@example.com', {
+      access_token: 'access-token'
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GmailConnectionAlreadyLinkedError);
+    expect(failure).toMatchObject({ ownerScenario: 'different_user' });
+    expect(JSON.stringify(failure)).not.toContain('private@example.com');
+    expect(findOneAndUpdateMock).toHaveBeenCalledTimes(1);
   });
 
   it('lists only the signed-in user’s connections without selecting credentials', async () => {

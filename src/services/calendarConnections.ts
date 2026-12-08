@@ -48,6 +48,18 @@ export interface UpcomingCalendarEvent {
   };
 }
 
+export interface CalendarEventPageOptions {
+  maxResults: number;
+  pageToken?: string;
+  timeMin?: string;
+  timeMax?: string;
+}
+
+export interface UpcomingCalendarEventPage {
+  events: UpcomingCalendarEvent[];
+  nextPageToken?: string;
+}
+
 function toSummary(connection: {
   _id: Types.ObjectId;
   email: string;
@@ -209,6 +221,10 @@ export type CalendarReadResult<T> =
   | { status: 'calendar-not-selected' }
   | { status: 'ok'; value: T };
 
+export type CalendarEventsReadResult =
+  | CalendarReadResult<UpcomingCalendarEventPage>
+  | { status: 'invalid-page-token' };
+
 function mapCalendarList(
   items: Array<{
     id?: string | null;
@@ -330,8 +346,8 @@ export async function getUpcomingCalendarEvents(
   userId: string,
   connectionId: string,
   calendarId: string,
-  requestedMaxResults: number
-): Promise<CalendarReadResult<UpcomingCalendarEvent[]>> {
+  options: CalendarEventPageOptions
+): Promise<CalendarEventsReadResult> {
   const connection = await findOwnedConnection(userId, connectionId);
   if (!connection) return { status: 'not-found' };
   if (connection.status === 'reconnect_required') {
@@ -341,7 +357,10 @@ export async function getUpcomingCalendarEvents(
     return { status: 'calendar-not-selected' };
   }
 
-  const maxResults = Math.min(Math.max(requestedMaxResults, 1), 10);
+  const requestedMaxResults = Number.isFinite(options.maxResults)
+    ? Math.trunc(options.maxResults)
+    : 10;
+  const maxResults = Math.min(Math.max(requestedMaxResults, 1), 100);
   try {
     const { calendar } = createCalendarClient(connection);
     const response = await calendar.events.list({
@@ -349,8 +368,11 @@ export async function getUpcomingCalendarEvents(
       maxResults,
       orderBy: 'startTime',
       singleEvents: true,
-      timeMin: new Date().toISOString(),
-      fields: 'items(id,summary,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone))'
+      timeMin: options.timeMin ?? new Date().toISOString(),
+      ...(options.timeMax ? { timeMax: options.timeMax } : {}),
+      ...(options.pageToken ? { pageToken: options.pageToken } : {}),
+      fields:
+        'nextPageToken,items(id,summary,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone))'
     });
     const events = (response.data.items ?? [])
       .filter((event) => event.id)
@@ -373,15 +395,32 @@ export async function getUpcomingCalendarEvents(
             }
           : undefined
       }));
-    return { status: 'ok', value: events };
+    return {
+      status: 'ok',
+      value: {
+        events,
+        ...(response.data.nextPageToken
+          ? { nextPageToken: response.data.nextPageToken }
+          : {})
+      }
+    };
   } catch (error) {
     if (isAuthorizationFailure(error)) {
       await markReconnectRequired(connection);
       return { status: 'reconnect-required' };
     }
+    if (options.pageToken && isInvalidCalendarPageToken(error)) {
+      return { status: 'invalid-page-token' };
+    }
     if (error instanceof CalendarOAuthConfigurationError) throw error;
     throw new Error('Upcoming calendar events could not be retrieved.');
   }
+}
+
+function isInvalidCalendarPageToken(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const response = (error as { response?: { status?: unknown } }).response;
+  return response?.status === 400;
 }
 
 export async function disconnectCalendarConnection(

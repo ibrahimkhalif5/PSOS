@@ -26,7 +26,6 @@ export function updateRegistrationConfirmation(form, confirmation, checked) {
 export function getRegistrationFieldErrors(form) {
   const errors = {}
   if (!form.firstName.trim()) errors.firstName = 'Enter your first name.'
-  if (!form.lastName.trim()) errors.lastName = 'Enter your last name.'
   if (form.email.trim().length > 254 || !emailPattern.test(form.email.trim())) {
     errors.email = 'Enter a valid email address.'
   }

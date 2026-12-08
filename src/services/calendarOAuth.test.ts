@@ -15,6 +15,7 @@ const {
 }));
 
 vi.mock('../config/env.js', () => ({
+  CalendarOAuthConfigurationError: class CalendarOAuthConfigurationError extends Error {},
   getCalendarOAuthConfiguration: () => ({
     clientId: 'test-client-id',
     clientSecret: 'test-client-secret',
@@ -145,5 +146,37 @@ describe('Google Calendar OAuth provider flow', () => {
       )
     ).rejects.toThrow('Google did not return a verified account email.');
     expect(saveAuthorizationMock).not.toHaveBeenCalled();
+  });
+
+  it('classifies token exchange failures without retaining provider error text', async () => {
+    getTokenMock.mockRejectedValue({
+      message: 'authorization code and secret response',
+      response: {
+        status: 400,
+        data: {
+          error: 'redirect_uri_mismatch',
+          error_description: 'private value'
+        }
+      }
+    });
+
+    const failure = await completeCalendarAuthorization(
+      '65f1a4b2c3d4e5f678901234',
+      'calendar-authorization-code'
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      name: 'OAuthCallbackFailure',
+      stage: 'token_exchange',
+      message: 'Google OAuth callback processing failed.',
+      diagnostic: {
+        httpStatus: 400,
+        providerError: 'redirect_uri_mismatch'
+      }
+    });
+    expect(JSON.stringify(failure)).not.toContain('private value');
+    expect(JSON.stringify(failure)).not.toContain(
+      'authorization code and secret response'
+    );
   });
 });

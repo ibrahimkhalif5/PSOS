@@ -69,6 +69,17 @@ describe('registerUser service', () => {
     expect(saved).not.toHaveProperty('password');
   });
 
+  it('persists a first-name-only account when last name is omitted', async () => {
+    const mocks = makeDependencies();
+    const { lastName: _lastName, ...firstNameOnlyInput } = input;
+
+    await registerUser(firstNameOnlyInput, mocks.dependencies);
+
+    const saved = mocks.persistUser.mock.calls[0]?.[0];
+    expect(saved).toMatchObject({ firstName: input.firstName });
+    expect(saved).not.toHaveProperty('lastName');
+  });
+
   it('does not hash or persist when policy versions are unavailable', async () => {
     const mocks = makeDependencies({
       getPolicyVersions: () => undefined

@@ -9,9 +9,10 @@ export interface ConsentRecord {
 
 export interface User {
   firstName: string;
-  lastName: string;
+  lastName?: string;
   email: string;
   registrationMethod: RegistrationMethod;
+  googleSubject?: string;
   passwordHash?: string;
   emailVerifiedAt: Date | null;
   ageConfirmed: boolean;
@@ -32,6 +33,7 @@ const consentRecordSchema = new Schema<ConsentRecord>(
 function omitAuthenticationFields(_document: unknown, serialized: Record<string, unknown>) {
   delete serialized.passwordHash;
   delete serialized.registrationMethod;
+  delete serialized.googleSubject;
   delete serialized.__v;
   return serialized;
 }
@@ -39,7 +41,7 @@ function omitAuthenticationFields(_document: unknown, serialized: Record<string,
 export const userSchema = new Schema<User>(
   {
     firstName: { type: String, required: true, trim: true, minlength: 1 },
-    lastName: { type: String, required: true, trim: true, minlength: 1 },
+    lastName: { type: String, trim: true },
     email: {
       type: String,
       required: true,
@@ -51,6 +53,12 @@ export const userSchema = new Schema<User>(
       type: String,
       required: true,
       enum: ['email_password', 'google']
+    },
+    googleSubject: {
+      type: String,
+      select: false,
+      minlength: 1,
+      maxlength: 255
     },
     passwordHash: {
       type: String,
@@ -73,5 +81,9 @@ export const userSchema = new Schema<User>(
 );
 
 userSchema.index({ email: 1 }, { unique: true, name: 'email_unique' });
+userSchema.index(
+  { googleSubject: 1 },
+  { unique: true, sparse: true, name: 'google_subject_unique' }
+);
 
 export const UserModel = model<User>('User', userSchema);

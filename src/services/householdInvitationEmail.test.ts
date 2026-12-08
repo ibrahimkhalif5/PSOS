@@ -8,7 +8,7 @@ import {
 
 const configuration: HouseholdInvitationEmailConfiguration = {
   apiKey: 're_test_synthetic_key',
-  from: 'ParentSOS <no-reply@example.test>',
+  from: 'ParentSOS <notifications@parentsos.ai>',
   frontendInvitationUrl: 'https://app.example.test/accept-invitation'
 };
 
@@ -42,6 +42,7 @@ describe('household invitation email', () => {
     );
 
     const message = dependencies.deliver.mock.calls[0]?.[1];
+    expect(message?.from).toBe('ParentSOS <notifications@parentsos.ai>');
     expect(message?.to).toEqual(['coparent@example.test']);
     expect(message?.subject).toBe(
       'You are invited to join a ParentSOS household'

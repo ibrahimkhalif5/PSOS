@@ -16,8 +16,9 @@ import {
   completeCalendarAuthorization,
   createCalendarAuthorizationUrl
 } from '../services/calendarOAuth.js';
+import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
 import {
-  validateCalendarEventLimit,
+  validateCalendarEventsQuery,
   validateSelectedCalendarsInput
 } from '../validation/calendar.js';
 
@@ -127,7 +128,13 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   try {
     await saveSession(req);
   } catch {
-    logger.error('Calendar authorization state could not be consumed');
+    if (process.env.NODE_ENV === 'development') {
+      logger.error('Calendar authorization state could not be consumed', {
+        stage: 'session_state_persistence'
+      });
+    } else {
+      logger.error('Calendar authorization state could not be consumed');
+    }
     return res.status(500).json({
       error: {
         code: 'CALENDAR_OAUTH_FAILED',
@@ -163,7 +170,16 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
     if (error instanceof CalendarOAuthConfigurationError) {
       return sendConfigurationUnavailable(res);
     }
-    logger.error('Calendar authorization callback failed');
+    if (process.env.NODE_ENV === 'development') {
+      const failure =
+        error instanceof OAuthCallbackFailure ? error : undefined;
+      logger.error('Calendar authorization callback failed', {
+        stage: failure?.stage ?? 'unclassified',
+        ...(failure?.diagnostic ?? {})
+      });
+    } else {
+      logger.error('Calendar authorization callback failed');
+    }
     return res.status(502).json({
       error: {
         code: 'CALENDAR_OAUTH_FAILED',
@@ -335,28 +351,25 @@ calendarRouter.get(
   async (req, res) => {
     if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
     const connectionId = req.params.id;
-    const calendarId = req.query.calendarId;
-    const maxResults = validateCalendarEventLimit(req.query.maxResults);
-    if (
-      typeof connectionId !== 'string' ||
-      typeof calendarId !== 'string' ||
-      !calendarId.trim() ||
-      maxResults === undefined
-    ) {
+    const validation = validateCalendarEventsQuery(req.query);
+    if (typeof connectionId !== 'string' || !validation.success) {
       return res.status(400).json({
         error: {
           code: 'CALENDAR_EVENTS_INVALID',
-          message: 'A calendarId and a maximum of 10 events are required.'
+          message:
+            'Calendar event pagination or date-range parameters are invalid.',
+          ...(validation.success ? {} : { details: validation.errors })
         }
       });
     }
 
     try {
+      const { calendarId, ...options } = validation.value;
       const result = await getUpcomingCalendarEvents(
         req.session.userId,
         connectionId,
         calendarId,
-        maxResults
+        options
       );
       if (result.status === 'not-found') return sendConnectionNotFound(res);
       if (result.status === 'reconnect-required') {
@@ -373,6 +386,15 @@ calendarRouter.get(
           }
         });
       }
+      if (result.status === 'invalid-page-token') {
+        return res.status(400).json({
+          error: {
+            code: 'CALENDAR_PAGE_TOKEN_INVALID',
+            message:
+              'The Calendar continuation token is invalid; request the first page again.'
+          }
+        });
+      }
       if (result.status !== 'ok') {
         return res.status(502).json({
           error: {
@@ -381,7 +403,14 @@ calendarRouter.get(
           }
         });
       }
-      return res.status(200).json({ data: { events: result.value } });
+      return res.status(200).json({
+        data: {
+          events: result.value.events,
+          ...(result.value.nextPageToken
+            ? { nextPageToken: result.value.nextPageToken }
+            : {})
+        }
+      });
     } catch (error) {
       if (error instanceof CalendarOAuthConfigurationError) {
         return sendConfigurationUnavailable(res);

@@ -5,21 +5,34 @@ import { logger } from '../lib/logger.js';
 import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   authenticateUserWithEmailPassword,
-  getAuthenticatedUserProfile
+  getAuthenticatedUserProfile,
+  updateAuthenticatedUserProfile
 } from '../services/authenticateUser.js';
+import { authenticateWithGoogle } from '../services/googleIdentity.js';
 import { createEmailVerificationChallenge } from '../services/emailVerificationTokens.js';
 import { registerUser } from '../services/registerUser.js';
 import { requestVerificationEmail } from '../services/requestVerificationEmail.js';
 import { verifyEmailToken } from '../services/verifyEmail.js';
 import { sendVerificationEmail } from '../services/verificationEmail.js';
 import {
+  completePasswordReset,
+  requestPasswordReset
+} from '../services/passwordReset.js';
+import { passwordResetRateLimiter } from '../lib/passwordResetRateLimit.js';
+import {
   sessionCookieName,
   sessionCookieOptions
 } from '../lib/session.js';
 import { validateLoginInput } from '../validation/login.js';
+import {
+  validatePasswordResetCompletionInput,
+  validatePasswordResetRequestInput
+} from '../validation/passwordReset.js';
+import { validateProfileUpdateInput } from '../validation/profileUpdate.js';
 import { validateRegistrationInput } from '../validation/registerUser.js';
 import { validateResendVerificationInput } from '../validation/resendVerification.js';
 import { validateVerifyEmailInput } from '../validation/verifyEmail.js';
+import { validateGoogleSignInInput } from '../validation/googleSignIn.js';
 
 export const authRouter = Router();
 
@@ -58,6 +71,88 @@ function sendUnauthorized(res: Response) {
     }
   });
 }
+
+function sendPasswordResetRateLimited(res: Response) {
+  return res.status(429).json({
+    error: {
+      code: 'PASSWORD_RESET_RATE_LIMITED',
+      message: 'Too many password reset requests. Try again later.'
+    }
+  });
+}
+
+authRouter.post('/api/auth/forgot-password', async (req, res) => {
+  if (!passwordResetRateLimiter.consume(`forgot:${req.ip}`)) {
+    return sendPasswordResetRateLimited(res);
+  }
+
+  const validation = validatePasswordResetRequestInput(req.body);
+  if (!validation.success) {
+    return res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Email address is invalid.',
+        details: validation.errors
+      }
+    });
+  }
+
+  try {
+    await requestPasswordReset(validation.value.email);
+  } catch {
+    logger.error('Password reset request could not be completed');
+  }
+
+  return res.status(202).json({
+    message:
+      'If an account exists for that email, a password reset link will be sent shortly.'
+  });
+});
+
+authRouter.post('/api/auth/reset-password', async (req, res) => {
+  if (!passwordResetRateLimiter.consume(`reset:${req.ip}`)) {
+    return sendPasswordResetRateLimited(res);
+  }
+
+  const validation = validatePasswordResetCompletionInput(req.body);
+  if (!validation.success) {
+    return res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Password reset details are invalid.',
+        details: validation.errors
+      }
+    });
+  }
+
+  try {
+    const result = await completePasswordReset(
+      validation.value.token,
+      validation.value.newPassword
+    );
+    if (result.status === 'invalid-token') {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_PASSWORD_RESET_TOKEN',
+          message:
+            'This password reset link is invalid, expired, or has already been used.'
+        }
+      });
+    }
+
+    return res.status(200).json({
+      message: 'Password has been reset successfully.'
+    });
+  } catch {
+    logger.error('Password reset completion failed');
+    return res.status(500).json({
+      error: {
+        code: 'PASSWORD_RESET_FAILED',
+        message: 'Password reset could not be completed.'
+      }
+    });
+  }
+});
 
 authRouter.post('/api/auth/login', requireAuthorizedOrigin, async (req, res) => {
   const validation = validateLoginInput(req.body);
@@ -110,6 +205,86 @@ authRouter.post('/api/auth/login', requireAuthorizedOrigin, async (req, res) => 
   }
 });
 
+authRouter.post('/api/auth/google', requireAuthorizedOrigin, async (req, res) => {
+  const validation = validateGoogleSignInInput(req.body);
+  if (!validation.success) {
+    return res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Google sign-in details are invalid.',
+        details: validation.errors
+      }
+    });
+  }
+
+  try {
+    const result = await authenticateWithGoogle(validation.value);
+    if (result.status === 'invalid-credential') {
+      return res.status(401).json({
+        error: {
+          code: 'GOOGLE_CREDENTIAL_INVALID',
+          message: 'The Google credential is invalid or expired.'
+        }
+      });
+    }
+    if (result.status === 'consent-required') {
+      return res.status(400).json({
+        error: {
+          code: 'GOOGLE_REGISTRATION_CONSENT_REQUIRED',
+          message: 'Confirm the age and legal terms to create an account.'
+        }
+      });
+    }
+    if (result.status === 'account-conflict') {
+      return res.status(409).json({
+        error: {
+          code: 'GOOGLE_ACCOUNT_CONFLICT',
+          message:
+            'This email is already associated with another account. Sign in with that account; account linking is not available.'
+        }
+      });
+    }
+    if (result.status === 'profile-incomplete') {
+      return res.status(400).json({
+        error: {
+          code: 'GOOGLE_PROFILE_INCOMPLETE',
+          message: 'The Google account must provide a first name.'
+        }
+      });
+    }
+    if (
+      result.status === 'configuration-missing' ||
+      result.status === 'policy-configuration-missing'
+    ) {
+      return res.status(503).json({
+        error: {
+          code: 'GOOGLE_SIGN_IN_UNAVAILABLE',
+          message: 'Google sign-in is temporarily unavailable.'
+        }
+      });
+    }
+
+    await regenerateSession(req);
+    req.session.userId = result.user.id;
+    await saveSession(req);
+
+    return res.status(200).json({
+      data: {
+        user: result.user,
+        isNewUser: result.isNewUser
+      }
+    });
+  } catch {
+    logger.error('Google sign-in request failed');
+    return res.status(500).json({
+      error: {
+        code: 'GOOGLE_SIGN_IN_FAILED',
+        message: 'Google sign-in could not be completed.'
+      }
+    });
+  }
+});
+
 authRouter.get('/api/auth/me', async (req, res) => {
   if (!req.session.userId) return sendUnauthorized(res);
 
@@ -131,6 +306,46 @@ authRouter.get('/api/auth/me', async (req, res) => {
     });
   }
 });
+
+authRouter.patch(
+  '/api/auth/me',
+  requireAuthorizedOrigin,
+  async (req, res) => {
+    if (!req.session.userId) return sendUnauthorized(res);
+
+    const validation = validateProfileUpdateInput(req.body);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Profile updates are invalid.',
+          details: validation.errors
+        }
+      });
+    }
+
+    try {
+      const user = await updateAuthenticatedUserProfile(
+        req.session.userId,
+        validation.value
+      );
+      if (!user) {
+        await destroySession(req);
+        res.clearCookie(sessionCookieName, sessionCookieOptions);
+        return sendUnauthorized(res);
+      }
+      return res.status(200).json({ data: { user } });
+    } catch {
+      logger.error('Profile update request failed');
+      return res.status(500).json({
+        error: {
+          code: 'PROFILE_UPDATE_FAILED',
+          message: 'The profile could not be updated.'
+        }
+      });
+    }
+  }
+);
 
 authRouter.post(
   '/api/auth/logout',

@@ -6,7 +6,7 @@ vi.mock('../../../services/apiClient', () => ({
 }))
 
 import { apiRequest } from '../../../services/apiClient'
-import { loginAccount, registerParent } from './parentAuthService'
+import { completePasswordReset, loginAccount, registerParent, requestPasswordReset, signInWithGoogle } from './parentAuthService'
 
 afterEach(() => vi.clearAllMocks())
 
@@ -38,6 +38,51 @@ describe('parent authentication service contracts', () => {
     expect(apiRequest).toHaveBeenCalledWith('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: 'alex@example.com', password: 'secret' }),
+    })
+  })
+
+  it('submits the password-reset request to the backend without treating delivery as confirmed', async () => {
+    const response = { message: 'If an account exists for that email, a password reset link will be sent shortly.' }
+    apiRequest.mockResolvedValue(response)
+
+    await expect(requestPasswordReset('parent@example.test')).resolves.toEqual(response)
+    expect(apiRequest).toHaveBeenCalledWith('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'parent@example.test' }),
+    })
+  })
+
+  it('submits the one-time token and new password in the backend request format', async () => {
+    apiRequest.mockResolvedValue({ message: 'Password has been reset successfully.' })
+
+    await expect(completePasswordReset('A'.repeat(43), 'new-password-123'))
+      .resolves.toEqual({ message: 'Password has been reset successfully.' })
+    expect(apiRequest).toHaveBeenCalledWith('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: 'A'.repeat(43), newPassword: 'new-password-123' }),
+    })
+  })
+
+  it('propagates a failed reset request instead of reporting success', async () => {
+    const requestError = Object.assign(new Error('Reset link is invalid.'), { status: 400, code: 'INVALID_PASSWORD_RESET_TOKEN' })
+    apiRequest.mockRejectedValue(requestError)
+
+    await expect(completePasswordReset('A'.repeat(43), 'new-password-123')).rejects.toBe(requestError)
+  })
+
+  it('sends Google ID credentials and explicit registration consent to the actual auth endpoint', async () => {
+    apiRequest.mockResolvedValue({ data: { user: { id: 'google-user' }, isNewUser: true } })
+    const input = {
+      credential: 'google-id-token',
+      ageConfirmed: true,
+      acceptTermsOfService: true,
+      acceptPrivacyPolicy: true,
+    }
+
+    await expect(signInWithGoogle(input)).resolves.toEqual({ user: { id: 'google-user' }, isNewUser: true })
+    expect(apiRequest).toHaveBeenCalledWith('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(input),
     })
   })
 })

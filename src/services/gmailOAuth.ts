@@ -1,6 +1,11 @@
 import { google } from 'googleapis';
-import { getGmailOAuthConfiguration } from '../config/env.js';
+import type { Credentials } from 'google-auth-library';
+import {
+  getGmailOAuthConfiguration,
+  GmailOAuthConfigurationError
+} from '../config/env.js';
 import { saveGmailAuthorization } from './gmailConnections.js';
+import { OAuthCallbackFailure } from './oauthCallbackFailure.js';
 
 export const gmailReadonlyScope =
   'https://www.googleapis.com/auth/gmail.readonly';
@@ -28,21 +33,53 @@ export async function completeGmailAuthorization(
   code: string
 ) {
   const oauthClient = createOAuthClient();
-  const { tokens } = await oauthClient.getToken(code);
+  let tokens: Credentials;
+  try {
+    ({ tokens } = await oauthClient.getToken(code));
+  } catch (error) {
+    throw new OAuthCallbackFailure(
+      'token_exchange',
+      'Google OAuth callback processing failed.',
+      error
+    );
+  }
   if (!tokens.access_token) {
-    throw new Error('Google OAuth did not return an access token.');
+    throw new OAuthCallbackFailure(
+      'token_validation',
+      'Google OAuth did not return an access token.'
+    );
   }
   if (!tokens.scope?.split(/\s+/).includes(gmailReadonlyScope)) {
-    throw new Error('Google did not grant the required Gmail read-only scope.');
+    throw new OAuthCallbackFailure(
+      'token_validation',
+      'Google did not grant the required Gmail read-only scope.'
+    );
   }
 
   oauthClient.setCredentials(tokens);
-  const gmail = google.gmail({ version: 'v1', auth: oauthClient });
-  const profile = await gmail.users.getProfile({ userId: 'me' });
-  const email = profile.data.emailAddress?.trim().toLowerCase();
+  let email: string | undefined;
+  try {
+    const gmail = google.gmail({ version: 'v1', auth: oauthClient });
+    const profile = await gmail.users.getProfile({ userId: 'me' });
+    email = profile.data.emailAddress?.trim().toLowerCase();
+  } catch {
+    throw new OAuthCallbackFailure('profile_lookup');
+  }
   if (!email) {
-    throw new Error('Google did not return the Gmail account address.');
+    throw new OAuthCallbackFailure(
+      'profile_lookup',
+      'Google did not return the Gmail account address.'
+    );
   }
 
-  return saveGmailAuthorization(userId, email, tokens);
+  try {
+    return await saveGmailAuthorization(userId, email, tokens);
+  } catch (error) {
+    if (error instanceof GmailOAuthConfigurationError) throw error;
+    throw new OAuthCallbackFailure(
+      'credential_persistence',
+      'Google OAuth callback processing failed.',
+      error
+    );
+  }
 }

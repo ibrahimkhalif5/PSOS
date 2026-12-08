@@ -31,6 +31,7 @@
 .parent-auth-form { display: flex; flex-direction: column; gap: 15px; margin-top: 25px; }
 .parent-auth-form > label,.registration-fields > label { display: flex; min-width: 0; flex-direction: column; gap: 7px; color: #4e514d; font-size: 11px; font-weight: 700; }
 .parent-auth-form input:not([type="checkbox"]):not([type="radio"]),.parent-auth-form select { width: 100%; min-height: 43px; padding: 11px 12px; border: 1px solid #dcded7; border-radius: 8px; outline: none; background: #fff; color: var(--charcoal); font: inherit; font-size: 13px; }
+.parent-auth-form input:-webkit-autofill,.parent-auth-form input:-webkit-autofill:hover,.parent-auth-form input:-webkit-autofill:focus { -webkit-text-fill-color: var(--charcoal); -webkit-box-shadow: 0 0 0 1000px #fff inset; transition: background-color 9999s ease-out; }
 .parent-auth-form input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(60, 143, 156, .13); }
 .parent-auth-form label > small { color: #85877f; font-size: 10px; font-weight: 500; }
 .parent-password-field { position: relative; display: flex; align-items: center; }
@@ -54,6 +55,11 @@
 .parent-submit:hover { background: #317784; }.parent-submit:disabled,.google-button:disabled { opacity: .65; cursor: wait; }
 .parent-auth-divider { display: flex; align-items: center; gap: 12px; margin: 1px 0; color: #92948d; font-size: 9px; }.parent-auth-divider::before,.parent-auth-divider::after { height: 1px; flex: 1; background: #ecece7; content: ''; }
 .google-button { display: flex; min-height: 43px; align-items: center; justify-content: center; gap: 9px; border: 1px solid #dfe0da; border-radius: 8px; background: #fff; color: #41433f; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }.google-button:hover { background: #fbfbf9; border-color: #c9cbc3; }
+.google-sign-in-wrap { position: relative; display: block; width: 100%; height: 46px; min-width: 0; }
+.google-sign-in-widget { position: absolute; inset: 0; width: 100%; height: 46px; overflow: hidden; visibility: hidden; }
+.google-sign-in-widget.is-ready { visibility: visible; }
+.google-sign-in-fallback { position: absolute; inset: 0; height: 46px; }
+.google-sign-in-wrap.is-disabled .google-sign-in-widget { pointer-events: none; }
 .sample-parent-login { display: flex; min-height: 42px; align-items: center; justify-content: center; gap: 8px; border: 1px solid #d9e8e2; border-radius: 8px; background: #f5faf7; color: #386d5b; font: inherit; font-size: 10px; font-weight: 800; cursor: pointer; }.sample-parent-login:hover { border-color: #a9cbbd; background: #eef7f1; }.parent-sample-disclaimer { margin: -7px 0 0; color: #81857b; text-align: center; font-size: 8px; line-height: 1.5; }
 .google-mark { display: grid; width: 19px; height: 19px; place-items: center; border: 1px solid #e2e2de; border-radius: 50%; color: #4285f4; font-family: Arial, sans-serif; font-size: 13px; font-weight: 800; }
 .parent-auth-switch { margin: 20px 0 0; color: #656761; text-align: center; font-size: 11px; }.parent-auth-switch a,.parent-checkbox a { color: #317784; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
@@ -111,10 +117,12 @@
 .parent-auth-page-login .parent-auth-card h1 { margin-bottom: 7px; font-size: clamp(30px, 4vw, 35px); letter-spacing: -1.2px; }
 .parent-auth-page-login .parent-auth-description { font-size: 13px; }
 .parent-registration-social { display: grid; gap: 12px; }
-.parent-registration-social-stack { display: grid; gap: 10px; }
-.parent-social-button { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 10px; border: 1px solid #dfe1dc; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+.parent-registration-social-stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.parent-social-google-wrap { width: 100%; min-width: 0; height: 46px; }
+.parent-social-button { display: flex; width: 100%; height: 46px; min-height: 46px; box-sizing: border-box; align-items: center; justify-content: center; gap: 10px; border: 1px solid #dfe1dc; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
 .parent-social-button:hover { transform: translateY(-1px); }
 .parent-social-button:focus-visible { outline: 3px solid rgba(60, 143, 156, .28); outline-offset: 2px; }
+.parent-social-button:disabled { opacity: .72; cursor: not-allowed; transform: none; }
 .parent-social-google { background: #fff; color: #343735; }
 .parent-social-google:hover { border-color: #c9cec8; background: #fbfcfb; }
 .parent-social-google-logo { width: 19px; height: 19px; flex: none; }
@@ -158,8 +166,10 @@
 .parent-auth-page-register .parent-auth-switch { margin-top: 7px; font-size: 10px; }
 .parent-auth-page-register .parent-registration-social { gap: 6px; margin-top: 7px; }
 .parent-auth-page-register .parent-registration-divider { gap: 9px; font-size: 8px; letter-spacing: .65px; }
-.parent-auth-page-register .parent-registration-social-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.parent-auth-page-register .parent-social-button { min-height: 39px; gap: 7px; border-radius: 8px; font-size: 10px; }
+.parent-auth-page-register .parent-registration-social-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.parent-auth-page-register .parent-social-google-wrap,.parent-auth-page-register .google-sign-in-wrap { height: 40px; }
+.parent-auth-page-register .google-sign-in-widget,.parent-auth-page-register .google-sign-in-fallback { height: 40px; }
+.parent-auth-page-register .parent-social-button { height: 40px; min-height: 40px; gap: 7px; border-radius: 8px; font-size: 10px; }
 .parent-auth-page-register .parent-social-google-logo { width: 17px; height: 17px; }
 .parent-auth-page-register .parent-social-apple-logo { width: 16px; height: 18px; }
 .parent-auth-page-register .parent-registration-social-notice { font-size: 9px; }
@@ -171,5 +181,7 @@
   .parent-auth-page-register .registration-fields { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .parent-auth-page-register .registration-fields > label:nth-of-type(n+3) { grid-column: auto; }
   .parent-auth-page-register .parent-registration-social-stack { grid-template-columns: minmax(0, 1fr); gap: 7px; }
-  .parent-auth-page-register .parent-social-button { min-height: 40px; font-size: 11px; }
+  .parent-auth-page-register .parent-social-google-wrap,.parent-auth-page-register .google-sign-in-wrap { height: 40px; }
+  .parent-auth-page-register .google-sign-in-widget,.parent-auth-page-register .google-sign-in-fallback { height: 40px; }
+  .parent-auth-page-register .parent-social-button { height: 40px; min-height: 40px; font-size: 11px; }
 }

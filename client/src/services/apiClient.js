@@ -31,6 +31,9 @@ export async function apiRequest(path, options = {}) {
     error.status = response.status
     error.code = typeof apiError === 'object' ? apiError?.code : undefined
     error.details = typeof apiError === 'object' ? apiError?.details : undefined
+    if (response.status === 401 && error.code === 'UNAUTHENTICATED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('parentsos:session-expired'))
+    }
     throw error
   }
   return payload

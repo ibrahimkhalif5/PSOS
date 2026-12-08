@@ -308,6 +308,344 @@
                 },
                 "url": "{{baseUrl}}/api/auth/register"
               }
+            },
+            {
+              "name": "KAN-64 - Optional last name",
+              "item": [
+                {
+                  "name": "Register first-name-only account",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns 201 Created', function () { pm.response.to.have.status(201); });",
+                          "if (pm.response.code === 201) {",
+                          "  const user = pm.response.json().data.user;",
+                          "  pm.test('Returns only the safe registration profile', function () {",
+                          "    pm.expect(Object.keys(user).sort()).to.eql(['email', 'emailVerified', 'id']);",
+                          "    pm.expect(user.emailVerified).to.eql(false);",
+                          "    pm.expect(user.email).to.match(/^kan64-first-only-[\\da-f-]+@example\\.invalid$/i);",
+                          "  });",
+                          "  pm.environment.set('kan64FirstNameOnlyEmail', user.email);",
+                          "}"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Maya\",\n  \"email\": \"kan64-first-only-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Register with both names",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns 201 Created', function () { pm.response.to.have.status(201); });",
+                          "if (pm.response.code === 201) {",
+                          "  const user = pm.response.json().data.user;",
+                          "  pm.test('Returns only the safe registration profile', function () {",
+                          "    pm.expect(Object.keys(user).sort()).to.eql(['email', 'emailVerified', 'id']);",
+                          "    pm.expect(user.emailVerified).to.eql(false);",
+                          "    pm.expect(user.email).to.match(/^kan64-full-name-[\\da-f-]+@example\\.invalid$/i);",
+                          "  });",
+                          "}"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Alex\",\n  \"lastName\": \"Chen\",\n  \"email\": \"kan64-full-name-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Register with blank last name",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns 201 Created', function () { pm.response.to.have.status(201); });",
+                          "if (pm.response.code === 201) {",
+                          "  const user = pm.response.json().data.user;",
+                          "  pm.test('Returns only the safe registration profile', function () {",
+                          "    pm.expect(Object.keys(user).sort()).to.eql(['email', 'emailVerified', 'id']);",
+                          "    pm.expect(user.emailVerified).to.eql(false);",
+                          "    pm.expect(user.email).to.match(/^kan64-blank-last-name-[\\da-f-]+@example\\.invalid$/i);",
+                          "  });",
+                          "}"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Jordan\",\n  \"lastName\": \"   \",\n  \"email\": \"kan64-blank-last-name-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject missing first name",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns first-name validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.firstName).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"email\": \"kan64-missing-first-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject invalid last-name type",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns last-name validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.lastName).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Casey\",\n  \"lastName\": 42,\n  \"email\": \"kan64-invalid-last-name-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject duplicate first-name-only email",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns a generic registration conflict', function () {",
+                          "  pm.response.to.have.status(409);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('REGISTRATION_CONFLICT');",
+                          "  pm.expect(JSON.stringify(pm.response.json()).toLowerCase()).not.to.include('password');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Maya\",\n  \"email\": \"{{kan64FirstNameOnlyEmail}}\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject missing age confirmation",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns age-confirmation validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.ageConfirmed).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Taylor\",\n  \"lastName\": \"Reed\",\n  \"email\": \"kan64-missing-age-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject missing Terms acceptance",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns Terms acceptance validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.acceptTermsOfService).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Taylor\",\n  \"lastName\": \"Reed\",\n  \"email\": \"kan64-missing-terms-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject missing Privacy acceptance",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns Privacy acceptance validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.acceptPrivacyPolicy).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"Taylor\",\n  \"lastName\": \"Reed\",\n  \"email\": \"kan64-missing-privacy-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                },
+                {
+                  "name": "Reject blank first name",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test('Returns first-name validation error', function () {",
+                          "  pm.response.to.have.status(400);",
+                          "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                          "  pm.expect(pm.response.json().error.details.firstName).to.be.a('string');",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"firstName\": \"   \",\n  \"lastName\": \"Reed\",\n  \"email\": \"kan64-blank-first-{{$guid}}@example.invalid\",\n  \"password\": \"P@ssw0rd-Example\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                    },
+                    "url": "{{baseUrl}}/api/auth/register"
+                  }
+                }
+              ]
             }
           ]
         },
@@ -728,12 +1066,717 @@
           ]
         },
         {
-          "name": "Password Recovery",
-          "item": []
+          "name": "KAN-66 - About You Profile Name Editing",
+          "item": [
+            {
+              "name": "PATCH current profile - unauthenticated",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Requires an authenticated session', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Unauthorized Change\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "Login isolated KAN-66 account",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Starts an authenticated session with a safe profile', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.email).to.eql(pm.environment.get('kan66TestEmail').trim().toLowerCase());",
+                      "  pm.expect(user.emailVerified).to.eql(true);",
+                      "  pm.expect(user).not.to.have.property('passwordHash');",
+                      "  pm.environment.set('kan66OriginalLastName', user.lastName || '');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{kan66TestEmail}}\",\n  \"password\": \"{{kan66TestPassword}}\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/login"
+              }
+            },
+            {
+              "name": "PATCH firstName only",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Updates firstName and preserves lastName', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  const originalLastName = pm.environment.get('kan66OriginalLastName') || '';",
+                      "  if (originalLastName) pm.expect(user.lastName).to.eql(originalLastName);",
+                      "  else pm.expect(user).not.to.have.property('lastName');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"KAN66 Updated\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "GET current profile - firstName persisted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reads the persisted firstName and preserved lastName', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  const originalLastName = pm.environment.get('kan66OriginalLastName') || '';",
+                      "  if (originalLastName) pm.expect(user.lastName).to.eql(originalLastName);",
+                      "  else pm.expect(user).not.to.have.property('lastName');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH lastName only",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Updates lastName without overwriting firstName', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  pm.expect(user.lastName).to.eql('KAN66 Updated Surname');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lastName\": \"KAN66 Updated Surname\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "GET current profile - lastName persisted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reads both persisted profile names', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  pm.expect(user.lastName).to.eql('KAN66 Updated Surname');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH clear lastName",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Clears the optional lastName', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  pm.expect(user).not.to.have.property('lastName');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lastName\": \"\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "GET current profile - lastName cleared",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reads the persisted surname removal', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  pm.expect(user).not.to.have.property('lastName');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH blank firstName - invalid",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects a blank firstName', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.firstName).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"   \"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH invalid lastName type",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects a non-string lastName', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.lastName).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lastName\": 42\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH protected fields - rejected",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects security-sensitive profile fields', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.body).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Must Not Persist\",\n  \"email\": \"forged@example.invalid\",\n  \"role\": \"admin\",\n  \"householdId\": \"65f1a4b2c3d4e5f678901234\",\n  \"password\": null\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH empty update - invalid",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects an empty update', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  pm.expect(pm.response.json().error.details.body).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "{{frontendOrigin}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "PATCH profile from unapproved origin",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Rejects an unapproved origin', function () {",
+                      "  pm.response.to.have.status(403);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('ORIGIN_NOT_ALLOWED');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Origin", "value": "https://attacker.example" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Must Not Persist\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            },
+            {
+              "name": "GET profile after invalid updates",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Invalid updates did not alter persisted profile data', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.email).to.eql(pm.environment.get('kan66TestEmail').trim().toLowerCase());",
+                      "  pm.expect(user.firstName).to.eql('KAN66 Updated');",
+                      "  pm.expect(user).not.to.have.property('lastName');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/auth/me"
+              }
+            }
+          ]
+        },
+        {
+          "name": "KAN-63 - Forgot Password & Secure Password Reset",
+          "item": [
+            {
+              "name": "Request Password Reset",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Returns the generic password reset response', function () {",
+                      "  pm.response.to.have.status(202);",
+                      "  const body = pm.response.json();",
+                      "  pm.expect(body.message).to.eql('If an account exists for that email, a password reset link will be sent shortly.');",
+                      "  const email = pm.environment.get('kan63TestEmail');",
+                      "  if (email) pm.expect(pm.response.text()).not.to.include(email);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{kan63TestEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/forgot-password"
+              }
+            },
+            {
+              "name": "Complete Password Reset",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Consumes the reset link and changes the password', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().message).to.eql('Password has been reset successfully.');",
+                      "  const token = pm.environment.get('kan63ResetToken');",
+                      "  if (token) pm.expect(pm.response.text()).not.to.include(token);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{kan63ResetToken}}\",\n  \"newPassword\": \"{{kan63NewPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/reset-password"
+              }
+            },
+            {
+              "name": "Reject Old Password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Old password cannot authenticate after reset', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS');",
+                      "  pm.expect(pm.response.text()).not.to.include(pm.environment.get('kan63OldPassword'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{kan63TestEmail}}\",\n  \"password\": \"{{kan63OldPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/login"
+              }
+            },
+            {
+              "name": "Accept New Password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('New password authenticates and returns a safe profile', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.email).to.eql(pm.environment.get('kan63TestEmail').toLowerCase());",
+                      "  pm.expect(user).not.to.have.property('passwordHash');",
+                      "  pm.expect(pm.response.text()).not.to.include(pm.environment.get('kan63NewPassword'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{kan63TestEmail}}\",\n  \"password\": \"{{kan63NewPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/login"
+              }
+            }
+          ]
         },
         {
           "name": "Google Sign-In",
-          "item": []
+          "item": [
+            {
+              "name": "Sign In or Register with Google",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Google sign-in returns a safe profile and session', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.user.email).to.be.a('string');",
+                      "  pm.expect(data.user.emailVerified).to.eql(true);",
+                      "  pm.expect(data.isNewUser).to.be.a('boolean');",
+                      "  pm.expect(data.user).not.to.have.property('googleSubject');",
+                      "  pm.expect(data.user).not.to.have.property('registrationMethod');",
+                      "  pm.expect(data.user).not.to.have.property('passwordHash');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"credential\": \"{{googleSignInCredential}}\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/google"
+              }
+            },
+            {
+              "name": "Sign In Returning Google User",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Existing Google user signs in without registration consent', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.isNewUser).to.eql(false);",
+                      "  pm.expect(data.user.emailVerified).to.eql(true);",
+                      "  pm.expect(data.user).not.to.have.property('googleSubject');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"credential\": \"{{googleSignInCredential}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/google"
+              }
+            },
+            {
+              "name": "Reject Invalid Google Credential",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Invalid Google credential is rejected safely', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  pm.expect(pm.response.json().error.code).to.eql('GOOGLE_CREDENTIAL_INVALID');",
+                      "  pm.expect(pm.response.text()).not.to.include('synthetic-invalid-token');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"credential\": \"synthetic-invalid-token\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{baseUrl}}/api/auth/google"
+              }
+            }
+          ]
         }
       ]
     },
@@ -2117,6 +3160,239 @@
       ]
     },
     {
+      "name": "KAN-65 - Calendar Event Pagination",
+      "item": [
+        {
+          "name": "List Calendar Connections - KAN-65 setup",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const configuredDays = Number(pm.collectionVariables.get('calendarWindowDays') || '90');",
+                  "const windowDays = Number.isInteger(configuredDays) && configuredDays >= 1 && configuredDays <= 365 ? configuredDays : 90;",
+                  "const timeMin = new Date();",
+                  "timeMin.setUTCHours(0, 0, 0, 0);",
+                  "const timeMax = new Date(timeMin);",
+                  "timeMax.setUTCDate(timeMax.getUTCDate() + windowDays);",
+                  "pm.collectionVariables.set('calendarTimeMin', timeMin.toISOString());",
+                  "pm.collectionVariables.set('calendarTimeMax', timeMax.toISOString());",
+                  "pm.collectionVariables.unset('calendarConnectionId');",
+                  "pm.collectionVariables.unset('calendarId');",
+                  "pm.collectionVariables.unset('calendarNextPageToken');",
+                  "pm.collectionVariables.unset('calendarPreviousPageLastStart');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Captures a connected Calendar connection', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const connections = pm.response.json().data.connections;",
+                  "  const connection = connections.find(function (item) { return item.status === 'connected'; });",
+                  "  pm.expect(connection, 'A connected Google Calendar account is required').to.exist;",
+                  "  pm.collectionVariables.set('calendarConnectionId', connection.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections"
+          }
+        },
+        {
+          "name": "Get Selected Calendars - KAN-65 setup",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('calendarConnectionId');",
+                  "if (!connectionId) throw new Error('Run the connection setup request first.');",
+                  "pm.variables.set('calendarConnectionId', connectionId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Captures a selected calendar for event reads', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const calendarIds = pm.response.json().data.calendarIds;",
+                  "  pm.expect(calendarIds).to.be.an('array').that.is.not.empty;",
+                  "  const selectedCalendarId = calendarIds[0];",
+                  "  pm.collectionVariables.set('calendarId', selectedCalendarId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/selected-calendars"
+          }
+        },
+        {
+          "name": "Get Calendar Events - First Page",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('calendarConnectionId');",
+                  "const calendarId = pm.collectionVariables.get('calendarId');",
+                  "if (!connectionId || !calendarId) throw new Error('Run both KAN-65 setup requests first.');",
+                  "pm.variables.set('calendarConnectionId', connectionId);",
+                  "pm.variables.set('calendarIdEncoded', encodeURIComponent(calendarId));",
+                  "pm.variables.set('calendarPageSize', pm.collectionVariables.get('calendarPageSize') || '10');",
+                  "pm.variables.set('calendarTimeMin', pm.collectionVariables.get('calendarTimeMin') || '');",
+                  "pm.variables.set('calendarTimeMax', pm.collectionVariables.get('calendarTimeMax') || '');",
+                  "pm.collectionVariables.unset('calendarNextPageToken');",
+                  "pm.collectionVariables.unset('calendarPreviousPageLastStart');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the requested bounded first page in chronological order', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const events = data.events;",
+                  "  const pageSize = Number(pm.collectionVariables.get('calendarPageSize') || '10');",
+                  "  pm.expect(events).to.be.an('array').with.length.at.most(pageSize);",
+                  "  let lastStart = null;",
+                  "  events.forEach(function (event) {",
+                  "    pm.expect(event).to.have.property('id');",
+                  "    pm.expect(event).not.to.have.property('description');",
+                  "    pm.expect(event).not.to.have.property('location');",
+                  "    pm.expect(event).not.to.have.property('attendees');",
+                  "    const start = event.start && (event.start.dateTime || event.start.date);",
+                  "    const timestamp = Date.parse(start);",
+                  "    pm.expect(Number.isFinite(timestamp)).to.eql(true);",
+                  "    if (lastStart !== null) pm.expect(timestamp).to.be.at.least(lastStart);",
+                  "    lastStart = timestamp;",
+                  "  });",
+                  "  if (lastStart !== null) pm.collectionVariables.set('calendarPreviousPageLastStart', String(lastStart));",
+                  "  if (data.nextPageToken) {",
+                  "    pm.expect(data.nextPageToken).to.be.a('string');",
+                  "    pm.collectionVariables.set('calendarNextPageToken', data.nextPageToken);",
+                  "  } else {",
+                  "    pm.collectionVariables.unset('calendarNextPageToken');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/events?calendarId={{calendarIdEncoded}}&maxResults={{calendarPageSize}}&timeMin={{calendarTimeMin}}&timeMax={{calendarTimeMax}}"
+          }
+        },
+        {
+          "name": "Get Calendar Events - Next Page",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('calendarConnectionId');",
+                  "const calendarId = pm.collectionVariables.get('calendarId');",
+                  "if (!connectionId || !calendarId) throw new Error('Run both KAN-65 setup requests first.');",
+                  "pm.variables.set('calendarConnectionId', connectionId);",
+                  "pm.variables.set('calendarIdEncoded', encodeURIComponent(calendarId));",
+                  "pm.variables.set('calendarPageSize', pm.collectionVariables.get('calendarPageSize') || '10');",
+                  "pm.variables.set('calendarTimeMin', pm.collectionVariables.get('calendarTimeMin') || '');",
+                  "pm.variables.set('calendarTimeMax', pm.collectionVariables.get('calendarTimeMax') || '');",
+                  "const pageToken = pm.collectionVariables.get('calendarNextPageToken');",
+                  "if (!pageToken) {",
+                  "  pm.execution.skipRequest();",
+                  "} else {",
+                  "  pm.variables.set('calendarNextPageToken', pageToken);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns the next bounded page after the saved continuation token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const events = data.events;",
+                  "  const pageSize = Number(pm.collectionVariables.get('calendarPageSize') || '10');",
+                  "  pm.expect(events).to.be.an('array').with.length.at.most(pageSize);",
+                  "  const previousStart = Number(pm.collectionVariables.get('calendarPreviousPageLastStart'));",
+                  "  let lastStart = null;",
+                  "  events.forEach(function (event) {",
+                  "    pm.expect(event).to.have.property('id');",
+                  "    const start = event.start && (event.start.dateTime || event.start.date);",
+                  "    const timestamp = Date.parse(start);",
+                  "    pm.expect(Number.isFinite(timestamp)).to.eql(true);",
+                  "    if (Number.isFinite(previousStart)) pm.expect(timestamp).to.be.at.least(previousStart);",
+                  "    if (lastStart !== null) pm.expect(timestamp).to.be.at.least(lastStart);",
+                  "    lastStart = timestamp;",
+                  "  });",
+                  "  if (lastStart !== null) pm.collectionVariables.set('calendarPreviousPageLastStart', String(lastStart));",
+                  "  if (data.nextPageToken) pm.collectionVariables.set('calendarNextPageToken', data.nextPageToken);",
+                  "  else pm.collectionVariables.unset('calendarNextPageToken');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{calendarConnectionId}}/events?calendarId={{calendarIdEncoded}}&maxResults={{calendarPageSize}}&timeMin={{calendarTimeMin}}&timeMax={{calendarTimeMax}}&pageToken={{calendarNextPageToken}}"
+          }
+        }
+      ]
+    },
+    {
       "name": "Summary Preferences",
       "item": [
         {
@@ -2547,6 +3823,36 @@
     },
     {
       "key": "calendarId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calendarPageSize",
+      "value": "10",
+      "type": "string"
+    },
+    {
+      "key": "calendarWindowDays",
+      "value": "90",
+      "type": "string"
+    },
+    {
+      "key": "calendarTimeMin",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calendarTimeMax",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calendarNextPageToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calendarPreviousPageLastStart",
       "value": "",
       "type": "string"
     },

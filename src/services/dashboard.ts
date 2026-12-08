@@ -44,7 +44,7 @@ type CalendarSetupStatus =
 interface DashboardUserRecord {
   _id: Types.ObjectId;
   firstName: string;
-  lastName: string;
+  lastName?: string;
   email: string;
   emailVerifiedAt: Date | null;
   registrationMethod: RegistrationMethod;
@@ -440,7 +440,7 @@ export async function getDashboardForUser(
   return {
     account: {
       id: user._id.toString(),
-      displayName: `${user.firstName} ${user.lastName}`.trim(),
+      displayName: [user.firstName, user.lastName].filter(Boolean).join(' '),
       email: user.email,
       emailVerified: Boolean(user.emailVerifiedAt),
       registrationMethod: user.registrationMethod

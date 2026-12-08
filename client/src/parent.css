@@ -332,6 +332,8 @@ a.dashboard-step:hover { border-color: #cbdedb; background: #fbfdfc; }
 .household-invitation-history-summary svg { flex: none; color: #777a72; transition: transform .16s ease; }
 .household-invitation-history[open] .household-invitation-history-summary svg { transform: rotate(180deg); }
 .household-invitation-history-content { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.household-invitation-history-toolbar { display: flex; justify-content: flex-end; padding: 6px 0; border-bottom: 1px solid #f1f1ec; }
+.household-invitation-history-toolbar .account-action { min-height: 25px; margin: 0; }
 .invitation-status { color: #777970; font-weight: 800; text-transform: capitalize; }
 .invitation-pending { color: #8e6a32; }
 .invitation-accepted { color: #4c765a; }

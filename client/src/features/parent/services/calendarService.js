@@ -32,12 +32,16 @@ export async function saveSelectedCalendarIds(connectionId, calendarIds) {
   return payload.data.calendarIds
 }
 
-export async function getCalendarEvents(connectionId, calendarId, maxResults = 10) {
+export async function getCalendarEvents(connectionId, calendarId, options = {}) {
+  const { maxResults = 100, pageToken, timeMin, timeMax } = options
   const query = new URLSearchParams({ calendarId, maxResults: String(maxResults) })
+  if (pageToken) query.set('pageToken', pageToken)
+  if (timeMin) query.set('timeMin', timeMin)
+  if (timeMax) query.set('timeMax', timeMax)
   const payload = await apiRequest(
     `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/events?${query}`,
   )
-  return payload.data.events
+  return payload.data
 }
 
 export function disconnectCalendar(connectionId) {

@@ -1,6 +1,11 @@
 import { google } from 'googleapis';
-import { getCalendarOAuthConfiguration } from '../config/env.js';
+import type { Credentials } from 'google-auth-library';
+import {
+  CalendarOAuthConfigurationError,
+  getCalendarOAuthConfiguration
+} from '../config/env.js';
 import { saveCalendarAuthorization } from './calendarConnections.js';
+import { OAuthCallbackFailure } from './oauthCallbackFailure.js';
 
 export const calendarListReadonlyScope =
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
@@ -36,9 +41,21 @@ export async function completeCalendarAuthorization(
   code: string
 ) {
   const oauthClient = createOAuthClient();
-  const { tokens } = await oauthClient.getToken(code);
+  let tokens: Credentials;
+  try {
+    ({ tokens } = await oauthClient.getToken(code));
+  } catch (error) {
+    throw new OAuthCallbackFailure(
+      'token_exchange',
+      'Google OAuth callback processing failed.',
+      error
+    );
+  }
   if (!tokens.access_token) {
-    throw new Error('Google OAuth did not return an access token.');
+    throw new OAuthCallbackFailure(
+      'token_validation',
+      'Google OAuth did not return an access token.'
+    );
   }
 
   const grantedScopes = tokens.scope?.split(/\s+/) ?? [];
@@ -49,17 +66,35 @@ export async function completeCalendarAuthorization(
       userEmailScope
     ].every((scope) => grantedScopes.includes(scope))
   ) {
-    throw new Error('Google did not grant the required Calendar read scopes.');
+    throw new OAuthCallbackFailure(
+      'token_validation',
+      'Google did not grant the required Calendar read scopes.'
+    );
   }
 
   oauthClient.setCredentials(tokens);
-  const profile = await google
-    .oauth2({ version: 'v2', auth: oauthClient })
-    .userinfo.get();
-  const email = profile.data.email?.trim().toLowerCase();
-  if (!email || profile.data.verified_email === false) {
-    throw new Error('Google did not return a verified account email.');
+  let email: string | undefined;
+  let emailVerified: boolean | null | undefined;
+  try {
+    const profile = await google
+      .oauth2({ version: 'v2', auth: oauthClient })
+      .userinfo.get();
+    email = profile.data.email?.trim().toLowerCase();
+    emailVerified = profile.data.verified_email;
+  } catch {
+    throw new OAuthCallbackFailure('profile_lookup');
+  }
+  if (!email || emailVerified === false) {
+    throw new OAuthCallbackFailure(
+      'profile_lookup',
+      'Google did not return a verified account email.'
+    );
   }
 
-  return saveCalendarAuthorization(userId, email, tokens);
+  try {
+    return await saveCalendarAuthorization(userId, email, tokens);
+  } catch (error) {
+    if (error instanceof CalendarOAuthConfigurationError) throw error;
+    throw new OAuthCallbackFailure('credential_persistence');
+  }
 }

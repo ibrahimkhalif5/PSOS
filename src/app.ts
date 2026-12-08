@@ -3,8 +3,6 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   config,
   getAuthorizedFrontendOrigin,
@@ -50,6 +48,9 @@ app.use(
       req.path === '/api/integrations/calendar/callback' ||
       /^\/api\/integrations\/gmail\/connections\/[^/]+\/senders$/.test(
         req.path
+      ) ||
+      /^\/api\/integrations\/calendar\/connections\/[^/]+\/events$/.test(
+        req.path
       ),
     stream: {
       write: (message: string) => logger.info(message.trim())
@@ -66,15 +67,6 @@ app.use(gmailRouter);
 app.use(calendarRouter);
 app.use(summaryPreferencesRouter);
 app.use(dashboardRouter);
-
-const frontendBuildPath = resolve(process.cwd(), 'client', 'dist');
-if (isProduction && existsSync(frontendBuildPath)) {
-  app.use(express.static(frontendBuildPath));
-  app.get(/.*/, (req, res, next) => {
-    if (req.path.startsWith('/api/')) return next();
-    res.sendFile(resolve(frontendBuildPath, 'index.html'));
-  });
-}
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found' });

@@ -50,6 +50,29 @@ function formatHour(hour) {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(new Date(2020, 0, 1, hour))
 }
 
+function getEventRange(date, view) {
+  let start
+  let end
+  if (view === 'day') {
+    start = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+    end = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1)
+  } else if (view === 'week') {
+    const dates = getVisibleDates(date, view)
+    start = new Date(dates[0].getFullYear(), dates[0].getMonth(), dates[0].getDate())
+    const last = dates[dates.length - 1]
+    end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
+  } else if (view === 'month') {
+    const dates = getMonthGridDates(date.getFullYear(), date.getMonth())
+    start = new Date(dates[0].getFullYear(), dates[0].getMonth(), dates[0].getDate())
+    const last = dates[dates.length - 1]
+    end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
+  } else {
+    start = new Date(date.getFullYear(), 0, 1)
+    end = new Date(date.getFullYear() + 1, 0, 1)
+  }
+  return { timeMin: start.toISOString(), timeMax: end.toISOString() }
+}
+
 function TimeGrid({ dates, events, onEventClick, onSelectDate }) {
   const columns = `58px repeat(${dates.length}, minmax(${dates.length === 1 ? '220px' : '105px'}, 1fr))`
   return <div className="family-calendar-time-scroll" aria-label={`${dates.length === 1 ? 'Day' : 'Week'} time grid`}>
@@ -180,16 +203,26 @@ export default function CalendarPage() {
   const [selectedDate, setSelectedDate] = useState(() => new Date())
   const [view, setView] = useState('week')
   const [selectedEvent, setSelectedEvent] = useState(null)
+  const [eventCursors, setEventCursors] = useState({})
+  const [loadingMore, setLoadingMore] = useState(false)
   const eventDialogCloseButton = useRef(null)
+  const eventRange = useRef(null)
+  const calendarNames = useRef({})
 
   useEffect(() => {
     let active = true
     async function loadCalendarEvents() {
+      setLoading(true)
+      setError('')
       try {
         const allConnections = await listCalendarConnections()
         if (!active) return
         setConnections(allConnections)
         setEvents([])
+        setEventCursors({})
+        const range = getEventRange(selectedDate, view)
+        eventRange.current = range
+        calendarNames.current = {}
         const connected = allConnections.filter((connection) => connection.status === 'connected')
         const results = await Promise.allSettled(connected.map(async (connection) => {
           const [selectedIds, calendars] = await Promise.all([
@@ -197,25 +230,36 @@ export default function CalendarPage() {
             listAvailableCalendars(connection.id),
           ])
           const names = new Map(calendars.map((calendar) => [calendar.id, calendar.summary]))
+          for (const [calendarId, name] of names) calendarNames.current[`${connection.id}:${calendarId}`] = name
           const calendarEvents = await Promise.all(selectedIds.map(async (calendarId) => {
-            const items = await getCalendarEvents(connection.id, calendarId, 10)
-            return items.map((event) => ({
-              ...event,
-              connectionId: connection.id,
-              accountEmail: connection.email,
-              calendarId,
-              calendarName: names.get(calendarId) || calendarId,
-            }))
+            const page = await getCalendarEvents(connection.id, calendarId, { maxResults: 100, ...range })
+            return {
+              key: `${connection.id}:${calendarId}`,
+              nextPageToken: page.nextPageToken || '',
+              events: page.events.map((event) => ({
+                ...event,
+                connectionId: connection.id,
+                accountEmail: connection.email,
+                calendarId,
+                calendarName: names.get(calendarId) || calendarId,
+              })),
+            }
           }))
           return calendarEvents.flat()
         }))
         if (!active) return
         const fulfilled = results.filter((result) => result.status === 'fulfilled').flatMap((result) => result.value)
-        fulfilled.sort((left, right) => (parseEventDate(left)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parseEventDate(right)?.getTime() ?? Number.MAX_SAFE_INTEGER))
-        setEvents(fulfilled)
+        const cursors = Object.fromEntries(fulfilled.filter((page) => page.nextPageToken).map((page) => [page.key, page.nextPageToken]))
+        const loadedEvents = fulfilled.flatMap((page) => page.events)
+        loadedEvents.sort((left, right) => (parseEventDate(left)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parseEventDate(right)?.getTime() ?? Number.MAX_SAFE_INTEGER))
+        setEvents(loadedEvents)
+        setEventCursors(cursors)
         const rejected = results.find((result) => result.status === 'rejected')
-        if (rejected) throw rejected.reason
-        setError('')
+        if (rejected) {
+          const message = errorMessage(rejected.reason)
+          setError(message)
+          showError('Calendar Events Could Not Be Loaded', message, { id: 'calendar-events-load-error' })
+        }
       } catch (requestError) {
         if (!active) return
         const message = errorMessage(requestError)
@@ -227,7 +271,53 @@ export default function CalendarPage() {
     }
     loadCalendarEvents()
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, selectedDate, view])
+
+  async function loadMoreEvents() {
+    const cursorEntries = Object.entries(eventCursors)
+    const range = eventRange.current
+    if (!cursorEntries.length || !range || loadingMore) return
+    setLoadingMore(true)
+    setError('')
+    const results = await Promise.allSettled(cursorEntries.map(async ([key, pageToken]) => {
+      const [connectionId, calendarId] = key.split(':')
+      const page = await getCalendarEvents(connectionId, calendarId, { maxResults: 100, pageToken, ...range })
+      return { key, page }
+    }))
+    const nextCursors = { ...eventCursors }
+    const newEvents = []
+    let firstError = null
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        firstError ||= result.reason
+        continue
+      }
+      const { key, page } = result.value
+      if (page.nextPageToken) nextCursors[key] = page.nextPageToken
+      else delete nextCursors[key]
+      const [connectionId, calendarId] = key.split(':')
+      const connection = connections.find((item) => item.id === connectionId)
+      newEvents.push(...page.events.map((event) => ({
+        ...event,
+        connectionId,
+        accountEmail: connection?.email || '',
+        calendarId,
+        calendarName: calendarNames.current[key] || calendarId,
+      })))
+    }
+    setEventCursors(nextCursors)
+    setEvents((current) => {
+      const byId = new Map(current.map((event) => [`${event.connectionId}:${event.calendarId}:${event.id}`, event]))
+      for (const event of newEvents) byId.set(`${event.connectionId}:${event.calendarId}:${event.id}`, event)
+      return [...byId.values()].sort((left, right) => (parseEventDate(left)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parseEventDate(right)?.getTime() ?? Number.MAX_SAFE_INTEGER))
+    })
+    if (firstError) {
+      const message = errorMessage(firstError)
+      setError(message)
+      showError('More Calendar Events Could Not Be Loaded', message, { id: 'calendar-events-more-error' })
+    }
+    setLoadingMore(false)
+  }
 
   useEffect(() => {
     if (!selectedEvent) return undefined
@@ -311,6 +401,7 @@ export default function CalendarPage() {
             : <YearView date={selectedDate} selectedDate={selectedDate} events={events} onSelectDate={selectDay} onSelectMonth={selectMonth} />}
         {visibleEventsCount === 0 && !error && <p className="family-calendar-empty-range">No events to show for this {view}.</p>}
       </>}
+      {!loading && Object.keys(eventCursors).length > 0 && <button className="button small-parent-button calendar-load-more" type="button" disabled={loadingMore} onClick={loadMoreEvents}>{loadingMore ? 'Loading more events…' : 'Load more events'}</button>}
       <p className="family-calendar-readonly-footer" id="calendar-readonly-message">Events are read from your selected calendars. ParentSOS cannot add, edit, or delete Google Calendar events.</p>
     </section>
     {selectedEvent && <EventDetails event={selectedEvent} onClose={() => setSelectedEvent(null)} closeButtonRef={eventDialogCloseButton} />}

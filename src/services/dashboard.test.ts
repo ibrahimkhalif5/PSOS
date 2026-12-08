@@ -177,6 +177,17 @@ describe('dashboard aggregation', () => {
     expect(dependencies.findOwnerCoParentStatus).not.toHaveBeenCalled();
   });
 
+  it('formats the account display name when the optional last name is absent', async () => {
+    const { lastName: _lastName, ...firstNameOnlyUser } = user();
+    const dependencies = makeDependencies({
+      findUser: vi.fn(async () => firstNameOnlyUser)
+    });
+
+    const dashboard = await getDashboardForUser(ownerId, dependencies, now);
+
+    expect(dashboard?.account.displayName).toBe('Maya');
+  });
+
   it('marks connected Gmail with no selected sources as incomplete', async () => {
     const dependencies = makeDependencies({
       findGmailConnections: vi.fn(async () => [

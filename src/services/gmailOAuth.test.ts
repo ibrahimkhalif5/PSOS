@@ -15,6 +15,7 @@ const {
 }));
 
 vi.mock('../config/env.js', () => ({
+  GmailOAuthConfigurationError: class GmailOAuthConfigurationError extends Error {},
   getGmailOAuthConfiguration: () => ({
     clientId: 'test-client-id',
     clientSecret: 'test-client-secret',
@@ -113,6 +114,89 @@ describe('Gmail OAuth provider flow', () => {
       )
     ).rejects.toThrow('Google OAuth did not return an access token.');
     expect(getProfileMock).not.toHaveBeenCalled();
+  });
+
+  it('classifies token exchange failures without retaining provider error text', async () => {
+    getTokenMock.mockRejectedValue({
+      message: 'authorization code and secret response',
+      response: {
+        status: 400,
+        data: {
+          error: 'redirect_uri_mismatch',
+          error_description: 'private value'
+        }
+      }
+    });
+
+    const failure = await completeGmailAuthorization(
+      '65f1a4b2c3d4e5f678901234',
+      'authorization-code'
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      name: 'OAuthCallbackFailure',
+      stage: 'token_exchange',
+      message: 'Google OAuth callback processing failed.',
+      diagnostic: {
+        httpStatus: 400,
+        providerError: 'redirect_uri_mismatch'
+      }
+    });
+    expect(JSON.stringify(failure)).not.toContain('private value');
+    expect(JSON.stringify(failure)).not.toContain(
+      'authorization code and secret response'
+    );
+  });
+
+  it('retains only safe duplicate-key metadata from credential persistence failures', async () => {
+    saveAuthorizationMock.mockRejectedValue({
+      code: 11000,
+      keyPattern: { email: 1 },
+      keyValue: { email: 'private@example.com' }
+    });
+
+    const failure = await completeGmailAuthorization(
+      '65f1a4b2c3d4e5f678901234',
+      'authorization-code'
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      name: 'OAuthCallbackFailure',
+      stage: 'credential_persistence',
+      diagnostic: {
+        persistenceError: 'duplicate_key',
+        persistenceFields: ['email']
+      }
+    });
+    expect(JSON.stringify(failure)).not.toContain('private@example.com');
+    expect(JSON.stringify(failure)).not.toContain('authorization-code');
+  });
+
+  it('retains only validation field names from credential persistence failures', async () => {
+    saveAuthorizationMock.mockRejectedValue({
+      name: 'ValidationError',
+      message: 'validation contains private values',
+      errors: {
+        encryptedAccessToken: {
+          value: 'private-token'
+        }
+      }
+    });
+
+    const failure = await completeGmailAuthorization(
+      '65f1a4b2c3d4e5f678901234',
+      'authorization-code'
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      stage: 'credential_persistence',
+      diagnostic: {
+        persistenceError: 'validation',
+        persistenceFields: ['encryptedAccessToken']
+      }
+    });
+    expect(JSON.stringify(failure)).not.toContain('private values');
+    expect(JSON.stringify(failure)).not.toContain('private-token');
   });
 
   it('rejects a token exchange that lacks the requested read-only scope', async () => {

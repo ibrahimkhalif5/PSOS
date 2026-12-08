@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { ParentAuthCard } from '../components/ParentAuthCard'
-import { getAuthenticatedAccount, loginAccount, resendVerificationEmail } from '../services/parentAuthService'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
+import { getAuthenticatedAccount, loginAccount, resendVerificationEmail, signInWithGoogle } from '../services/parentAuthService'
 import { getLoginFieldErrors } from '../services/authFormValidation'
 import { getParentReturnPath } from '../services/authNavigation'
+import { getReturnNavigationState } from '../../../services/navigationContext'
 import { Loading } from '../../../components/common/Loading'
 import { showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
 
@@ -24,6 +26,7 @@ export default function ParentLogin() {
   const [verificationRequired, setVerificationRequired] = useState(false)
   const [verificationNotice, setVerificationNotice] = useState('')
   const [resendBusy, setResendBusy] = useState(false)
+  const [googleBusy, setGoogleBusy] = useState(false)
   const [loginAttempted, setLoginAttempted] = useState(false)
   const loginFieldErrors = loginAttempted ? getLoginFieldErrors(email, password) : {}
 
@@ -121,21 +124,46 @@ export default function ParentLogin() {
     }
   }
 
+  async function handleGoogleCredential(credential) {
+    if (googleBusy || busy) return
+    setError('')
+    setGoogleBusy(true)
+    const toastId = showLoading('Signing in with Google…', 'Verifying your Google account with ParentSOS.')
+    try {
+      await signInWithGoogle({ credential })
+      updateToast(toastId, 'success', 'Google Sign-In Successful', 'Welcome to ParentSOS.')
+      navigate(getParentReturnPath(location.state?.from), { replace: true })
+    } catch (requestError) {
+      const message = requestError.code === 'GOOGLE_REGISTRATION_CONSENT_REQUIRED'
+        ? 'New ParentSOS accounts must complete age and policy consent during registration.'
+        : requestError.code === 'GOOGLE_ACCOUNT_CONFLICT'
+          ? 'This email is already associated with another ParentSOS account. Sign in using that account; account linking is not available.'
+          : requestError.message
+      setError(message)
+      updateToast(toastId, 'error', 'Google Sign-In Failed', message)
+    } finally {
+      setGoogleBusy(false)
+    }
+  }
+
   return (
       <ParentAuthCard pageClassName="parent-auth-page-login" eyebrow="SIGN IN" title="Welcome back" description="Your family space is ready when you are.">
-      <form className="parent-auth-form" onSubmit={handleSubmit} noValidate aria-busy={busy}>
-        <label htmlFor="login-email">Email address<input id="login-email" type="email" name="email" value={email} onChange={(event) => { setEmail(event.target.value); setError(''); setVerificationNotice(''); setVerificationRequired(false) }} autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck="false" maxLength={254} aria-invalid={Boolean(loginFieldErrors.email)} aria-describedby={loginFieldErrors.email ? 'login-email-error' : undefined} disabled={busy} required />{loginFieldErrors.email && <small className="parent-field-error" id="login-email-error">{loginFieldErrors.email}</small>}</label>
-        <label htmlFor="login-password">Password<div className="parent-password-field"><input id="login-password" type={showPassword ? 'text' : 'password'} name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); setVerificationNotice(''); setVerificationRequired(false) }} autoComplete="current-password" maxLength={1024} aria-invalid={Boolean(loginFieldErrors.password)} aria-describedby={loginFieldErrors.password ? 'login-password-error' : undefined} disabled={busy} required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} aria-controls="login-password" onClick={() => setShowPassword((value) => !value)} disabled={busy}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div>{loginFieldErrors.password && <small className="parent-field-error" id="login-password-error">{loginFieldErrors.password}</small>}</label>
+      <form className="parent-auth-form" onSubmit={handleSubmit} noValidate aria-busy={busy || googleBusy}>
+        <label htmlFor="login-email">Email address<input id="login-email" type="email" name="email" value={email} onChange={(event) => { setEmail(event.target.value); setError(''); setVerificationNotice(''); setVerificationRequired(false) }} autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck="false" maxLength={254} aria-invalid={Boolean(loginFieldErrors.email)} aria-describedby={loginFieldErrors.email ? 'login-email-error' : undefined} disabled={busy || googleBusy} required />{loginFieldErrors.email && <small className="parent-field-error" id="login-email-error">{loginFieldErrors.email}</small>}</label>
+        <label htmlFor="login-password">Password<div className="parent-password-field"><input id="login-password" type={showPassword ? 'text' : 'password'} name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); setVerificationNotice(''); setVerificationRequired(false) }} autoComplete="current-password" maxLength={1024} aria-invalid={Boolean(loginFieldErrors.password)} aria-describedby={loginFieldErrors.password ? 'login-password-error' : undefined} disabled={busy || googleBusy} required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} aria-controls="login-password" onClick={() => setShowPassword((value) => !value)} disabled={busy || googleBusy}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div>{loginFieldErrors.password && <small className="parent-field-error" id="login-password-error">{loginFieldErrors.password}</small>}</label>
         <div className="parent-login-options">
           <label className="parent-checkbox persistent-login-option"><input type="checkbox" checked={false} disabled /> <span>Keep me signed in</span></label>
-          <Link className="text-button" to="/forgot-password" state={{ email }}>Forgot password?</Link>
+          <Link className="text-button" to="/forgot-password" state={{ email, ...getReturnNavigationState(location) }}>Forgot password?</Link>
         </div>
         {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
         {verificationNotice && <p className="parent-form-message is-success" role="status">{verificationNotice}</p>}
         {verificationRequired && <button className="text-button" type="button" onClick={resendVerification} disabled={resendBusy || !email.trim()}>{resendBusy ? 'Sending…' : 'Resend verification email'}</button>}
         {verificationRequired && <Link className="text-button" to={`/verify-email?email=${encodeURIComponent(email.trim())}`} state={{ from: location.state?.from }}>Continue to email verification</Link>}
-        <button className="button parent-submit" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={16} /></button>
+        <button className="button parent-submit" type="submit" disabled={busy || googleBusy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={16} /></button>
       </form>
+      <div className="parent-auth-divider"><span>OR</span></div>
+      <GoogleSignInButton onCredential={handleGoogleCredential} disabled={googleBusy || busy} onError={setError} />
+      {googleBusy && <p className="parent-form-message" role="status">Signing in with Google…</p>}
       <p className="parent-auth-switch">New to ParentSOS? <Link to="/register" state={{ from: location.state?.from }}>Create an account</Link></p>
       <p className="parent-api-note">Sign-in uses your secure ParentSOS session. If you have not verified your email, check your inbox or request a new verification email.</p>
     </ParentAuthCard>

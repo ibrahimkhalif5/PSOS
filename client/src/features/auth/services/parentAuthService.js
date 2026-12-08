@@ -44,3 +44,41 @@ export function resendVerificationEmail(email) {
     body: jsonBody({ email }),
   })
 }
+
+export async function signInWithGoogle({ credential, ageConfirmed, acceptTermsOfService, acceptPrivacyPolicy }) {
+  const payload = await apiRequest('/api/auth/google', {
+    method: 'POST',
+    body: jsonBody({
+      credential,
+      ...(ageConfirmed !== undefined ? { ageConfirmed } : {}),
+      ...(acceptTermsOfService !== undefined ? { acceptTermsOfService } : {}),
+      ...(acceptPrivacyPolicy !== undefined ? { acceptPrivacyPolicy } : {}),
+    }),
+  })
+  return payload.data
+}
+
+export function requestPasswordReset(email) {
+  return apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    body: jsonBody({ email }),
+  })
+}
+
+export function completePasswordReset(token, newPassword) {
+  return apiRequest('/api/auth/reset-password', {
+    method: 'POST',
+    body: jsonBody({ token, newPassword }),
+  })
+}
+
+export async function updateAccountProfile(input) {
+  const payload = await apiRequest('/api/auth/me', {
+    method: 'PATCH',
+    body: jsonBody(input),
+  })
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('parentsos:account-updated', { detail: payload.data.user }))
+  }
+  return payload.data.user
+}

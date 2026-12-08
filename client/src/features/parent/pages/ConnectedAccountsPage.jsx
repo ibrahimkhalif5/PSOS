@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { CalendarDays, ChevronDown, ChevronRight, Mail, Search, ShieldCheck, Unplug, X } from 'lucide-react'
 import { getGmailAuthorizationUrl, listGmailConnections, searchGmailSenders, listGmailLabels, getGmailPreferences, saveGmailPreferences, disconnectGmail } from '../services/gmailService'
 import { getCalendarAuthorizationUrl, listCalendarConnections, listAvailableCalendars, getSelectedCalendarIds, saveSelectedCalendarIds, disconnectCalendar } from '../services/calendarService'
@@ -7,6 +7,7 @@ import { PrivacyPolicyContent } from '../../../components/legal/PrivacyPolicyCon
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
 import { showError, showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
 import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
+import { getReturnNavigationState } from '../../../services/navigationContext'
 
 const providers = [
   {
@@ -57,6 +58,8 @@ function closePopupSafely(popup) {
 }
 
 export default function ConnectedAccountsPage() {
+  const location = useLocation()
+  const legalReturnState = getReturnNavigationState(location)
   const [gmailConnections, setGmailConnections] = useState([])
   const [calendarConnections, setCalendarConnections] = useState([])
   const [gmailDetails, setGmailDetails] = useState({})
@@ -494,7 +497,7 @@ export default function ConnectedAccountsPage() {
         <button type="button" className="button small-parent-button integration-connect-button" disabled={!consents[id] || Boolean(connectBusy)} onClick={() => connectProvider(id)}><ShieldCheck size={15} /> {isConnecting ? 'Waiting for Google…' : connections.length ? `Connect another ${name} account` : `Connect ${name}`}</button>
       </article>
     })}</section>
-    <p className="integration-privacy-link"><Link to="/privacy-policy">Read our Privacy Policy</Link></p>
+    <p className="integration-privacy-link"><Link to="/privacy-policy" state={legalReturnState}>Read our Privacy Policy</Link></p>
     <ConfirmDialog
       open={Boolean(confirmation)}
       onOpenChange={(open) => { if (!open && !busyAction) setConfirmation(null) }}
