@@ -72,12 +72,32 @@ describe('password reset email delivery', () => {
 
     expect(error).toBeInstanceOf(PasswordResetEmailDeliveryError);
     expect(error).toMatchObject({
-      message: 'Password reset email delivery failed.'
+      message: 'Password reset email delivery failed.',
+      category: 'provider'
     });
     expect(error instanceof Error ? error.message : '').not.toContain(
       'private provider response'
     );
     expect(JSON.stringify(error)).not.toContain('synthetic-reset-token');
+  });
+
+  it('classifies invalid configuration without exposing its contents', async () => {
+    const mocks = makeDependencies({
+      getConfiguration: () => {
+        throw new Error('private configuration detail');
+      }
+    });
+
+    const error = await sendPasswordResetEmail(
+      'parent@example.test',
+      'synthetic-reset-token',
+      mocks.dependencies
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(PasswordResetEmailDeliveryError);
+    expect(error).toMatchObject({ category: 'configuration' });
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(JSON.stringify(error)).not.toContain('private configuration detail');
   });
 
   it('requires an HTTPS reset page in production', () => {

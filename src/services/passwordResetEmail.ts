@@ -21,7 +21,7 @@ export interface PasswordResetEmailDependencies {
 }
 
 export class PasswordResetEmailDeliveryError extends Error {
-  constructor() {
+  constructor(readonly category: 'configuration' | 'provider') {
     super('Password reset email delivery failed.');
     this.name = 'PasswordResetEmailDeliveryError';
   }
@@ -48,13 +48,19 @@ export async function sendPasswordResetEmail(
   rawToken: string,
   dependencies: PasswordResetEmailDependencies = defaultDependencies
 ): Promise<void> {
+  let configuration: PasswordResetEmailConfiguration;
+  let resetLink: string;
   try {
-    const configuration = dependencies.getConfiguration();
+    configuration = dependencies.getConfiguration();
     const resetUrl = new URL(configuration.frontendPasswordResetUrl);
     resetUrl.searchParams.set('token', rawToken);
-    const resetLink = resetUrl.toString();
-    const safeResetLink = escapeHtmlAttribute(resetLink);
+    resetLink = resetUrl.toString();
+  } catch {
+    throw new PasswordResetEmailDeliveryError('configuration');
+  }
 
+  const safeResetLink = escapeHtmlAttribute(resetLink);
+  try {
     const result = await dependencies.deliver(configuration.apiKey, {
       from: configuration.from,
       to: [email],
@@ -74,8 +80,8 @@ export async function sendPasswordResetEmail(
       ].join('')
     });
 
-    if (result.error) throw new PasswordResetEmailDeliveryError();
+    if (result.error) throw new Error('Provider rejected the email.');
   } catch {
-    throw new PasswordResetEmailDeliveryError();
+    throw new PasswordResetEmailDeliveryError('provider');
   }
 }

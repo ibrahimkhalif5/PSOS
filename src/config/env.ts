@@ -342,7 +342,26 @@ export function getPasswordResetEmailConfiguration(
     );
   }
 
+  if (
+    frontendUrl.pathname !== '/reset-password' ||
+    (nodeEnvironment === 'production' &&
+      frontendUrl.origin !== getAuthorizedFrontendOrigin(environment, nodeEnvironment))
+  ) {
+    throw new Error(
+      'FRONTEND_PASSWORD_RESET_URL must use the /reset-password page on the configured frontend origin.'
+    );
+  }
+
   return { apiKey, from, frontendPasswordResetUrl };
+}
+
+export function validatePasswordResetEmailConfiguration(
+  environment: NodeJS.ProcessEnv = process.env,
+  nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
+): void {
+  if (nodeEnvironment === 'production') {
+    getPasswordResetEmailConfiguration(environment, nodeEnvironment);
+  }
 }
 
 export function getPasswordResetTokenLifetimeMs(

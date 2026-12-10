@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { Types } from 'mongoose';
 import { logger } from '../lib/logger.js';
+import { PasswordResetEmailDeliveryError } from '../services/passwordResetEmail.js';
 import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   authenticateUserWithEmailPassword,
@@ -99,8 +100,12 @@ authRouter.post('/api/auth/forgot-password', async (req, res) => {
 
   try {
     await requestPasswordReset(validation.value.email);
-  } catch {
-    logger.error('Password reset request could not be completed');
+  } catch (error) {
+    const category =
+      error instanceof PasswordResetEmailDeliveryError
+        ? `email_${error.category}`
+        : 'request_processing';
+    logger.error('Password reset request failed', `category=${category}`);
   }
 
   return res.status(202).json({

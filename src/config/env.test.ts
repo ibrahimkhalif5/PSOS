@@ -7,6 +7,7 @@ import {
   getHouseholdInvitationEmailConfiguration,
   getAuthorizedFrontendOrigin,
   getSessionSecret,
+  validatePasswordResetEmailConfiguration,
   validateResendSenderConfiguration
 } from './env.js';
 
@@ -87,6 +88,61 @@ describe('session environment configuration', () => {
             'production'
           )
         ).toThrow('FRONTEND_PASSWORD_RESET_URL must be a safe HTTPS URL.');
+      });
+
+      it('fails production startup when reset-email configuration is incomplete', () => {
+        expect(() =>
+          validatePasswordResetEmailConfiguration(
+            {
+              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
+              NODE_ENV: 'production',
+              RESEND_API_KEY: 're_test_synthetic_key',
+              RESEND_FROM_EMAIL: 'notifications@example.test'
+            },
+            'production'
+          )
+        ).toThrow('Password reset email configuration is incomplete.');
+
+        expect(() =>
+          validatePasswordResetEmailConfiguration(
+            {
+              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
+              NODE_ENV: 'production',
+              RESEND_API_KEY: 're_test_synthetic_key',
+              RESEND_FROM_EMAIL: 'notifications@example.test',
+              FRONTEND_PASSWORD_RESET_URL:
+                'https://psos-production.up.railway.app/reset-password'
+            },
+            'production'
+          )
+        ).not.toThrow();
+      });
+
+      it('rejects reset URLs that drift from the configured production frontend origin', () => {
+        expect(() =>
+          getPasswordResetEmailConfiguration(
+            {
+              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
+              RESEND_API_KEY: 're_test_synthetic_key',
+              RESEND_FROM_EMAIL: 'notifications@example.test',
+              FRONTEND_PASSWORD_RESET_URL:
+                'https://old-frontend.example/reset-password'
+            },
+            'production'
+          )
+        ).toThrow('configured frontend origin');
+
+        expect(() =>
+          getPasswordResetEmailConfiguration(
+            {
+              RESEND_API_KEY: 're_test_synthetic_key',
+              RESEND_FROM_EMAIL: 'notifications@example.test',
+              FRONTEND_PASSWORD_RESET_URL:
+                'http://localhost:3000/wrong-page'
+            },
+            'development'
+          )
+        ).toThrow('/reset-password page');
       });
 
       it('uses a bounded default token lifetime and validates overrides', () => {
