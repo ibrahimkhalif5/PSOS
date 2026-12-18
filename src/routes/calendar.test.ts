@@ -203,9 +203,12 @@ describe('Google Calendar routes', () => {
       .send({});
 
     expect(authorize.status).toBe(401);
+    expect(authorize.headers['content-type']).toContain('text/html');
+    expect(authorize.text).toContain('"code":"UNAUTHENTICATED"');
     expect(connections.status).toBe(401);
     expect(calendarEvents.status).toBe(401);
     expect(writeAuthorize.status).toBe(401);
+    expect(writeAuthorize.headers['content-type']).toContain('text/html');
     expect(createEvent.status).toBe(401);
     expect(getUpcomingCalendarEventsMock).not.toHaveBeenCalled();
     expect(createCalendarAuthorizationUrlMock).not.toHaveBeenCalled();
@@ -213,12 +216,14 @@ describe('Google Calendar routes', () => {
 
   it('starts write authorization for an owned connection and binds callback to it', async () => {
     const client = await authenticatedClient();
+    const popupId = '123e4567-e89b-42d3-a456-426614174000';
     const start = await client.get(
-      `/api/integrations/calendar/connections/${connection.id}/authorize-write`
+      `/api/integrations/calendar/connections/${connection.id}/authorize-write?popupId=${popupId}`
     );
     const state = new URL(start.headers.location).searchParams.get('state');
 
     expect(start.status).toBe(302);
+    expect(start.headers['cross-origin-opener-policy']).toBe('unsafe-none');
     expect(getCalendarWriteAuthorizationStatusMock).toHaveBeenCalledWith(
       user.id,
       connection.id
@@ -229,11 +234,35 @@ describe('Google Calendar routes', () => {
       .query({ state, code: 'calendar-write-code' });
 
     expect(callback.status).toBe(200);
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+    expect(callback.text).toContain('"type":"parentsos:oauth-callback"');
+    expect(callback.text).toContain(`"flowId":"${popupId}"`);
     expect(completeCalendarAuthorizationMock).toHaveBeenCalledWith(
       user.id,
       'calendar-write-code',
       { expectedConnectionId: connection.id }
     );
+  });
+
+  it('communicates Calendar write-consent cancellation through the shared callback page', async () => {
+    const client = await authenticatedClient();
+    const popupId = '123e4567-e89b-42d3-a456-426614174000';
+    const start = await client.get(
+      `/api/integrations/calendar/connections/${connection.id}/authorize-write?popupId=${popupId}`
+    );
+    const state = new URL(start.headers.location).searchParams.get('state');
+
+    const callback = await client
+      .get('/api/integrations/calendar/callback')
+      .query({ state, error: 'access_denied' });
+
+    expect(callback.status).toBe(400);
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"code":"CALENDAR_WRITE_AUTHORIZATION_CANCELLED"');
+    expect(callback.text).toContain(`"flowId":"${popupId}"`);
+    expect(callback.text).not.toContain('{"error"');
+    expect(completeCalendarAuthorizationMock).not.toHaveBeenCalled();
   });
 
   it('does not continue write authorization if the user declined the added scope', async () => {
@@ -253,7 +282,8 @@ describe('Google Calendar routes', () => {
       .query({ state, code: 'calendar-write-code' });
 
     expect(callback.status).toBe(403);
-    expect(callback.body.error.code).toBe('CALENDAR_WRITE_SCOPE_MISSING');
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"code":"CALENDAR_WRITE_SCOPE_MISSING"');
   });
 
   it('keeps Calendar and Gmail authorization states independent in one session', async () => {
@@ -273,6 +303,7 @@ describe('Google Calendar routes', () => {
     ).searchParams.get('state');
 
     expect(calendarStart.status).toBe(302);
+    expect(calendarStart.headers['cross-origin-opener-policy']).toBe('unsafe-none');
     expect(gmailState).not.toBe(calendarState);
     expect(calendarState).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
@@ -284,8 +315,9 @@ describe('Google Calendar routes', () => {
       .query({ state: gmailState, code: 'gmail-code' });
 
     expect(calendarCallback.status).toBe(200);
-    expect(calendarCallback.body).toEqual({ data: { connection } });
+    expect(calendarCallback.headers['content-type']).toContain('text/html');
     expect(gmailCallback.status).toBe(200);
+    expect(gmailCallback.headers['content-type']).toContain('text/html');
     expect(completeCalendarAuthorizationMock).toHaveBeenCalledWith(
       user.id,
       'calendar-code'
@@ -299,7 +331,8 @@ describe('Google Calendar routes', () => {
       .get('/api/integrations/calendar/callback')
       .query({ state: calendarState, code: 'calendar-code' });
     expect(replay.status).toBe(400);
-    expect(replay.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(replay.headers['content-type']).toContain('text/html');
+    expect(replay.text).toContain('"code":"INVALID_OAUTH_STATE"');
     expect(completeCalendarAuthorizationMock).toHaveBeenCalledTimes(1);
   });
 
@@ -316,7 +349,8 @@ describe('Google Calendar routes', () => {
       .query({ state, code: 'calendar-code' });
 
     expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.text).toContain('"code":"INVALID_OAUTH_STATE"');
     expect(completeCalendarAuthorizationMock).not.toHaveBeenCalled();
   });
 
@@ -351,7 +385,8 @@ describe('Google Calendar routes', () => {
       .query({ state, code: 'private-calendar-authorization-code' });
 
     expect(callback.status).toBe(502);
-    expect(callback.body.error.code).toBe('CALENDAR_OAUTH_FAILED');
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"code":"CALENDAR_OAUTH_FAILED"');
     expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
     expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
     expect(JSON.stringify(error.mock.calls)).not.toContain(
@@ -373,7 +408,8 @@ describe('Google Calendar routes', () => {
       .query({ state, code: 'private-calendar-code' });
 
     expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.text).toContain('"code":"INVALID_OAUTH_STATE"');
     expect(completeCalendarAuthorizationMock).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
   });

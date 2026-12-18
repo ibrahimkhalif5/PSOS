@@ -6,7 +6,8 @@ import { CalendarEventButton } from '../components/CalendarEventButton'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
 import { showError, showSuccess } from '../../../components/ui/notifications/toastService'
 import { createCalendarEventFormValues, getBrowserTimeZone, getCalendarApiErrorMessage, getCalendarPageState, getCalendarWritePermissionState, validateCalendarEventForm } from '../services/calendarEventForm'
-import { getOAuthPopupClosedMessage } from '../services/oauthMessages'
+import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
+import { launchOAuthPopup } from '../../../services/oauthPopup'
 import {
   CALENDAR_DAY_END_HOUR,
   CALENDAR_HOUR_HEIGHT,
@@ -52,18 +53,6 @@ function formatDayHeader(date) {
 
 function formatHour(hour) {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(new Date(2020, 0, 1, hour))
-}
-
-function closeCalendarPopup(popup) {
-  try {
-    if (popup) popup.close()
-  } catch {
-    // The popup may have navigated to Google.
-  }
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }
 
 function getEventRange(date, view) {
@@ -335,7 +324,7 @@ export default function CalendarPage() {
     mounted.current = true
     return () => {
       mounted.current = false
-      closeCalendarPopup(oauthPopup.current)
+      oauthPopup.current?.cancel()
     }
   }, [])
 
@@ -435,45 +424,64 @@ export default function CalendarPage() {
     }
     if (authorizingConnectionId === connectionId) return false
     const url = getCalendarWriteAuthorizationUrl(connectionId)
-    const popup = window.open(url, 'parentsos-calendar-write-authorization', 'popup=yes,width=620,height=760,resizable=yes,scrollbars=yes')
-    if (!popup) {
+    const flow = launchOAuthPopup({
+      url,
+      provider: 'calendar',
+      intent: 'write',
+      verifyCompletion: async () => {
+        const currentConnections = await listCalendarConnections()
+        return Boolean(currentConnections.find(
+          (item) => item.id === connectionId && item.canWriteEvents,
+        ))
+      },
+    })
+    if (!flow.opened) {
+      if (flow.reason === 'busy') {
+        setAuthorizationMessage('Another authorization window is already open. Finish or close it before starting another.')
+        return false
+      }
       setAuthorizationMessage('The authorization window was blocked. Allow pop-ups for ParentSOS and try again.')
       return false
     }
-    oauthPopup.current = popup
+    oauthPopup.current = flow
     setAuthorizingConnectionId(connectionId)
     setAuthorizationMessage('Approve the optional event permission in Google. Your existing read access is unchanged.')
-    let authorized = false
     try {
-      for (let poll = 0; poll < 75 && mounted.current; poll += 1) {
-        await wait(1200)
-        if (!mounted.current) return false
-        if (popup.closed) break
-        const currentConnections = await listCalendarConnections()
-        const updated = currentConnections.find((connection) => connection.id === connectionId && connection.canWriteEvents)
-        if (updated) {
-          authorized = true
-          setConnections(currentConnections)
-          setCalendarOptions((current) => current.map((option) => option.connectionId === connectionId ? { ...option, connection: updated } : option))
-          closeCalendarPopup(popup)
-          setAuthorizationMessage('Event changes are enabled for this calendar account.')
-          showSuccess('Calendar access updated', 'Event changes are now enabled.')
-          return true
-        }
-        const reconnecting = currentConnections.find((connection) => connection.id === connectionId && connection.status === 'reconnect_required')
-        if (reconnecting) {
-          setConnections(currentConnections)
-          setCalendarOptions((current) => current.map((option) => option.connectionId === connectionId ? { ...option, connection: reconnecting } : option))
-          closeCalendarPopup(popup)
-          setAuthorizationMessage('Reconnect this Google Calendar account in Connected Accounts before continuing.')
-          return false
-        }
+      const outcome = await flow.result
+      if (!mounted.current || outcome.status === 'cancelled') return false
+
+      const currentConnections = await listCalendarConnections()
+      if (!mounted.current) return false
+      setConnections(currentConnections)
+      setCalendarOptions((current) => current.map((option) => {
+        const latest = currentConnections.find((connection) => connection.id === option.connectionId)
+        return latest ? { ...option, connection: latest } : option
+      }))
+      const updated = currentConnections.find((connection) => connection.id === connectionId)
+      if (updated?.canWriteEvents) {
+        setAuthorizationMessage('Event changes are enabled for this calendar account.')
+        showSuccess('Calendar access updated', 'Event changes are now enabled.')
+        return true
       }
-      if (mounted.current && !authorized) {
-        const message = getOAuthPopupClosedMessage('calendar', popup.closed, 'write')
+      if (updated?.status === 'reconnect_required') {
+        setAuthorizationMessage('Reconnect this Google Calendar account in Connected Accounts before continuing.')
+        return false
+      }
+      if (outcome.status === 'failure') {
+        const message = getOAuthCallbackFailureMessage('calendar', { code: outcome.code })
         setAuthorizationMessage(message)
         showError('Calendar event access not enabled', message)
+        return false
       }
+      const popupClosed = outcome.status === 'closed'
+      const message = getOAuthPopupClosedMessage(
+        'calendar',
+        popupClosed,
+        'write',
+        outcome.status === 'timeout',
+      )
+      setAuthorizationMessage(message)
+      showError('Calendar event access not enabled', message)
       return false
     } catch (error) {
       if (mounted.current) {
@@ -481,10 +489,9 @@ export default function CalendarPage() {
         setAuthorizationMessage(message)
         showError('Calendar authorization failed', message)
       }
-      closeCalendarPopup(popup)
       return false
     } finally {
-      oauthPopup.current = null
+      if (oauthPopup.current === flow) oauthPopup.current = null
       if (mounted.current) setAuthorizingConnectionId('')
     }
   }

@@ -87,6 +87,24 @@ describe('parent authentication service contracts', () => {
     })
   })
 
+  it('sends the Other explanation with the existing deletion request', async () => {
+    const input = {
+      confirmDeletion: true,
+      scope: 'account',
+      reason: 'other',
+      reasonExplanation: 'The service did not meet my needs.',
+      currentPassword: 'P@ssw0rd-Example',
+    }
+    apiRequest.mockResolvedValue({ data: { deletionCompleted: true } })
+
+    await requestAccountDeletion(input)
+
+    expect(apiRequest).toHaveBeenCalledWith('/api/auth/account-deletion', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  })
+
   it('sends Google ID credentials and explicit registration consent to the actual auth endpoint', async () => {
     apiRequest.mockResolvedValue({ data: { user: { id: 'google-user' }, isNewUser: true } })
     const input = {

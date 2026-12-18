@@ -38,6 +38,7 @@ function operations(
     hasOtherAcceptedMemberships: vi.fn().mockResolvedValue(false),
     deleteOwnedHousehold: vi.fn().mockResolvedValue(undefined),
     deleteAccountData: vi.fn().mockResolvedValue(true),
+    saveDeletionFeedback: vi.fn().mockResolvedValue(undefined),
     ...overrides
   };
 }
@@ -77,6 +78,29 @@ describe('account deletion service', () => {
       householdId,
       new Types.ObjectId(userId)
     );
+    expect(ops.saveDeletionFeedback).toHaveBeenCalledWith({
+      scope: 'account',
+      reason: 'privacy_concerns'
+    });
+  });
+
+  it('stores Other feedback anonymously as part of successful deletion', async () => {
+    const ops = operations();
+    const input = {
+      ...requestInput,
+      reason: 'other' as const,
+      reasonExplanation: 'The service did not meet my needs.'
+    };
+
+    await expect(
+      requestAccountDeletion(userId, input, undefined, dependencies(ops))
+    ).resolves.toEqual({ status: 'deleted' });
+
+    expect(ops.saveDeletionFeedback).toHaveBeenCalledWith({
+      scope: 'account',
+      reason: 'other',
+      reasonExplanation: 'The service did not meet my needs.'
+    });
   });
 
   it('requires a current password and rejects incorrect credentials', async () => {
@@ -152,6 +176,7 @@ describe('account deletion service', () => {
     ).resolves.toEqual({ status: 'coparent-account' });
     expect(ops.deleteAccountData).not.toHaveBeenCalled();
     expect(ops.deleteOwnedHousehold).not.toHaveBeenCalled();
+    expect(ops.saveDeletionFeedback).not.toHaveBeenCalled();
   });
 
   it('protects an owner household that has another active adult', async () => {
@@ -169,6 +194,7 @@ describe('account deletion service', () => {
     ).resolves.toEqual({ status: 'shared-household' });
     expect(ops.deleteAccountData).not.toHaveBeenCalled();
     expect(ops.deleteOwnedHousehold).not.toHaveBeenCalled();
+    expect(ops.saveDeletionFeedback).not.toHaveBeenCalled();
   });
 
   it('requires household ownership when household scope is selected', async () => {

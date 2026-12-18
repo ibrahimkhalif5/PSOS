@@ -53,10 +53,18 @@ export function hasRecentAuthentication(
 export function getAccountDeletionResumeState(value) {
   if (!value || typeof value !== 'object') return null
   if (!allowedDeletionScopes.has(value.scope) || !allowedDeletionReasons.has(value.reason)) return null
+  const reasonExplanation = typeof value.reasonExplanation === 'string'
+    ? value.reasonExplanation.trim()
+    : ''
+  if (value.reason === 'other' && (
+    !reasonExplanation ||
+    reasonExplanation.length > 1000
+  )) return null
   return {
     scope: value.scope,
     reason: value.reason,
     deletionConfirmed: value.deletionConfirmed === true,
+    ...(value.reason === 'other' ? { reasonExplanation } : {}),
   }
 }
 

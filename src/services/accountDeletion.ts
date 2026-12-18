@@ -1,4 +1,5 @@
 import mongoose, { Types, type ClientSession } from 'mongoose';
+import { AccountDeletionFeedbackModel } from '../models/AccountDeletionFeedback.js';
 import { CalendarConnectionModel } from '../models/CalendarConnection.js';
 import { EmailVerificationTokenModel } from '../models/EmailVerificationToken.js';
 import { FamilyMemberModel } from '../models/FamilyMember.js';
@@ -37,6 +38,12 @@ export interface AccountDeletionOperations {
     ownerUserId: Types.ObjectId
   ) => Promise<void>;
   deleteAccountData: (userId: Types.ObjectId) => Promise<boolean>;
+  saveDeletionFeedback: (
+    feedback: Pick<
+      AccountDeletionRequestInput,
+      'scope' | 'reason' | 'reasonExplanation'
+    >
+  ) => Promise<void>;
 }
 
 export interface AccountDeletionDependencies {
@@ -150,6 +157,9 @@ export function createMongoOperations(
         .deleteMany({ session: userSessionPattern }, { session });
 
       return true;
+    },
+    saveDeletionFeedback: async (feedback) => {
+      await AccountDeletionFeedbackModel.create([feedback], { session });
     }
   };
 }
@@ -257,6 +267,13 @@ export async function requestAccountDeletion(
     if (household) {
       await operations.deleteOwnedHousehold(household._id, userObjectId);
     }
+    await operations.saveDeletionFeedback({
+      scope: input.scope,
+      reason: input.reason,
+      ...(input.reasonExplanation
+        ? { reasonExplanation: input.reasonExplanation }
+        : {})
+    });
     return { status: 'deleted' };
   });
 }

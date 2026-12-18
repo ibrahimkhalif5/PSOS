@@ -3,6 +3,12 @@ import { Router } from 'express';
 import { Types } from 'mongoose';
 import { CalendarOAuthConfigurationError } from '../config/env.js';
 import { logger } from '../lib/logger.js';
+import {
+  isValidOAuthPopupId,
+  sendOAuthCallbackFailure,
+  sendOAuthCallbackSuccess,
+  setOAuthPopupResponsePolicy
+} from '../lib/oauthCallbackPage.js';
 import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
 import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
@@ -188,54 +194,117 @@ function saveSession(req: Request): Promise<void> {
 }
 
 calendarRouter.get('/api/integrations/calendar/authorize', async (req, res) => {
-  if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+  setOAuthPopupResponsePolicy(res);
+  const popupId = isValidOAuthPopupId(req.query.popupId)
+    ? req.query.popupId
+    : undefined;
+  if (!isValidUserId(req.session.userId)) {
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      'connect',
+      'UNAUTHENTICATED',
+      401,
+      popupId
+    );
+  }
 
   const state = createOAuthState();
   try {
     const authorizationUrl = createCalendarAuthorizationUrl(state);
     req.session.calendarOAuthState = {
       value: state,
-      expiresAt: Date.now() + oauthStateLifetimeMs
+      expiresAt: Date.now() + oauthStateLifetimeMs,
+      ...(popupId ? { popupId } : {})
     };
     await saveSession(req);
     return res.redirect(302, authorizationUrl);
   } catch (error) {
     if (error instanceof CalendarOAuthConfigurationError) {
-      return sendConfigurationUnavailable(res);
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        'connect',
+        'CALENDAR_INTEGRATION_NOT_CONFIGURED',
+        503,
+        popupId
+      );
     }
     logger.error('Calendar authorization could not be started');
-    return res.status(500).json({
-      error: {
-        code: 'CALENDAR_AUTHORIZATION_FAILED',
-        message: 'Calendar authorization could not be started.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      'connect',
+      'CALENDAR_AUTHORIZATION_FAILED',
+      500,
+      popupId
+    );
   }
 });
 
 calendarRouter.get(
   '/api/integrations/calendar/connections/:id/authorize-write',
   async (req, res) => {
-    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    setOAuthPopupResponsePolicy(res);
+    const popupId = isValidOAuthPopupId(req.query.popupId)
+      ? req.query.popupId
+      : undefined;
+    if (!isValidUserId(req.session.userId)) {
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        'write',
+        'UNAUTHENTICATED',
+        401,
+        popupId
+      );
+    }
     const connectionId = req.params.id;
-    if (typeof connectionId !== 'string') return sendConnectionNotFound(res);
+    if (typeof connectionId !== 'string') {
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        'write',
+        'CALENDAR_CONNECTION_NOT_FOUND',
+        404,
+        popupId
+      );
+    }
 
     try {
       const status = await getCalendarWriteAuthorizationStatus(
         req.session.userId,
         connectionId
       );
-      if (status.status === 'not-found') return sendConnectionNotFound(res);
+      if (status.status === 'not-found') {
+        return sendOAuthCallbackFailure(
+          res,
+          'calendar',
+          'write',
+          'CALENDAR_CONNECTION_NOT_FOUND',
+          404,
+          popupId
+        );
+      }
       if (status.status === 'reconnect-required') {
-        return sendReconnectRequired(res);
+        return sendOAuthCallbackFailure(
+          res,
+          'calendar',
+          'write',
+          'CALENDAR_RECONNECT_REQUIRED',
+          409,
+          popupId
+        );
       }
       if (status.status === 'already-authorized') {
-        return res.status(409).json({
-          error: {
-            code: 'CALENDAR_WRITE_ALREADY_AUTHORIZED',
-            message: 'Google Calendar event writing is already authorized.'
-          }
-        });
+        return sendOAuthCallbackFailure(
+          res,
+          'calendar',
+          'write',
+          'CALENDAR_WRITE_ALREADY_AUTHORIZED',
+          409,
+          popupId
+        );
       }
 
       const state = createOAuthState();
@@ -244,21 +313,31 @@ calendarRouter.get(
         value: state,
         expiresAt: Date.now() + oauthStateLifetimeMs,
         intent: 'write',
-        connectionId
+        connectionId,
+        ...(popupId ? { popupId } : {})
       };
       await saveSession(req);
       return res.redirect(302, authorizationUrl);
     } catch (error) {
       if (error instanceof CalendarOAuthConfigurationError) {
-        return sendConfigurationUnavailable(res);
+        return sendOAuthCallbackFailure(
+          res,
+          'calendar',
+          'write',
+          'CALENDAR_INTEGRATION_NOT_CONFIGURED',
+          503,
+          popupId
+        );
       }
       logger.error('Calendar write authorization could not be started');
-      return res.status(500).json({
-        error: {
-          code: 'CALENDAR_AUTHORIZATION_FAILED',
-          message: 'Calendar write authorization could not be started.'
-        }
-      });
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        'write',
+        'CALENDAR_AUTHORIZATION_FAILED',
+        500,
+        popupId
+      );
     }
   }
 );
@@ -270,7 +349,20 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   });
   const userId = req.session.userId;
   const savedState = req.session.calendarOAuthState;
-  if (!isValidUserId(userId)) return sendUnauthorized(res);
+  const callbackIntent = savedState?.intent === 'write' ? 'write' : 'connect';
+  const popupId = isValidOAuthPopupId(savedState?.popupId)
+    ? savedState.popupId
+    : undefined;
+  if (!isValidUserId(userId)) {
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      'UNAUTHENTICATED',
+      401,
+      popupId
+    );
+  }
   const writeConnectionId =
     savedState?.intent === 'write' ? savedState.connectionId : undefined;
 
@@ -281,13 +373,14 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
     savedState.expiresAt <= Date.now() ||
     !matchesOAuthState(req.query.state, savedState.value)
   ) {
-    return res.status(400).json({
-      error: {
-        code: 'INVALID_OAUTH_STATE',
-        message:
-          'Google Calendar authorization could not be verified. Start again.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      'INVALID_OAUTH_STATE',
+      400,
+      popupId
+    );
   }
 
   delete req.session.calendarOAuthState;
@@ -301,34 +394,37 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
     } else {
       logger.error('Calendar authorization state could not be consumed');
     }
-    return res.status(500).json({
-      error: {
-        code: 'CALENDAR_OAUTH_FAILED',
-        message: 'Google Calendar authorization could not be completed.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      'CALENDAR_OAUTH_FAILED',
+      500,
+      popupId
+    );
   }
 
   if (typeof req.query.error === 'string') {
-    return res.status(400).json({
-      error: {
-        code:
-          writeConnectionId
-            ? 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED'
-            : 'CALENDAR_AUTHORIZATION_CANCELLED',
-        message: writeConnectionId
-          ? 'Google Calendar write authorization was cancelled.'
-          : 'Google Calendar authorization was cancelled.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      writeConnectionId
+        ? 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED'
+        : 'CALENDAR_AUTHORIZATION_CANCELLED',
+      400,
+      popupId
+    );
   }
   if (typeof req.query.code !== 'string' || !req.query.code) {
-    return res.status(400).json({
-      error: {
-        code: 'CALENDAR_AUTHORIZATION_CODE_MISSING',
-        message: 'Google did not return an authorization code.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      'CALENDAR_AUTHORIZATION_CODE_MISSING',
+      400,
+      popupId
+    );
   }
 
   try {
@@ -337,24 +433,41 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
           expectedConnectionId: writeConnectionId
         })
       : await completeCalendarAuthorization(userId, req.query.code);
-    if (!connection) return sendConnectionNotFound(res);
-    return res.status(200).json({ data: { connection } });
+    if (!connection) {
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        callbackIntent,
+        'CALENDAR_CONNECTION_NOT_FOUND',
+        404,
+        popupId
+      );
+    }
+    return sendOAuthCallbackSuccess(res, 'calendar', callbackIntent, popupId);
   } catch (error) {
     if (error instanceof CalendarOAuthConfigurationError) {
-      return sendConfigurationUnavailable(res);
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        callbackIntent,
+        'CALENDAR_INTEGRATION_NOT_CONFIGURED',
+        503,
+        popupId
+      );
     }
     if (
       writeConnectionId &&
       error instanceof OAuthCallbackFailure &&
       error.stage === 'scope_validation'
     ) {
-      return res.status(403).json({
-        error: {
-          code: 'CALENDAR_WRITE_SCOPE_MISSING',
-          message:
-            'Google did not grant event-writing permission. Start authorization again and approve the requested Calendar access.'
-        }
-      });
+      return sendOAuthCallbackFailure(
+        res,
+        'calendar',
+        'write',
+        'CALENDAR_WRITE_SCOPE_MISSING',
+        403,
+        popupId
+      );
     }
     if (process.env.NODE_ENV === 'development') {
       const failure =
@@ -366,12 +479,14 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
     } else {
       logger.error('Calendar authorization callback failed');
     }
-    return res.status(502).json({
-      error: {
-        code: 'CALENDAR_OAUTH_FAILED',
-        message: 'Google Calendar authorization could not be completed.'
-      }
-    });
+    return sendOAuthCallbackFailure(
+      res,
+      'calendar',
+      callbackIntent,
+      'CALENDAR_OAUTH_FAILED',
+      502,
+      popupId
+    );
 
   }
 });

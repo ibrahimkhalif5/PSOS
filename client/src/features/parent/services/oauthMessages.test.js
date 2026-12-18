@@ -11,7 +11,7 @@ describe('Google OAuth user-facing errors', () => {
 
   it('uses the callback message when the backend reports a provider failure', () => {
     expect(getOAuthCallbackFailureMessage('gmail', { code: 'GMAIL_OAUTH_FAILED' }))
-      .toContain('Check the message in the authorization window')
+      .toContain('Please try again')
   })
 
   it('explains incremental Calendar write consent outcomes', () => {
@@ -24,7 +24,9 @@ describe('Google OAuth user-facing errors', () => {
   })
 
   it('distinguishes a closed authorization popup from a timeout', () => {
-    expect(getOAuthPopupClosedMessage('calendar', true)).toContain('may have been cancelled')
-    expect(getOAuthPopupClosedMessage('gmail', false)).toContain('wait timed out')
+    expect(getOAuthPopupClosedMessage('calendar', true)).toContain('completion message arrived')
+    expect(getOAuthPopupClosedMessage('gmail', false)).toContain('still open')
+    expect(getOAuthPopupClosedMessage('calendar', false, 'write', true))
+      .toContain('timed out')
   })
 })

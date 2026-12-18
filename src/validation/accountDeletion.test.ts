@@ -21,6 +21,25 @@ describe('account deletion request validation', () => {
     });
   });
 
+  it('accepts and trims the required explanation for Other', () => {
+    expect(
+      validateAccountDeletionRequestInput({
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'other',
+        reasonExplanation: '  A brief reason.  '
+      })
+    ).toEqual({
+      success: true,
+      value: {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'other',
+        reasonExplanation: 'A brief reason.'
+      }
+    });
+  });
+
   it.each([
     [{ scope: 'account', reason: 'other' }, 'confirmDeletion'],
     [
@@ -39,6 +58,37 @@ describe('account deletion request validation', () => {
         userId: '65f1a4b2c3d4e5f678901234'
       },
       'body'
+    ],
+    [
+      { confirmDeletion: true, scope: 'account', reason: 'other' },
+      'reasonExplanation'
+    ],
+    [
+      {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'other',
+        reasonExplanation: '   '
+      },
+      'reasonExplanation'
+    ],
+    [
+      {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'other',
+        reasonExplanation: 'x'.repeat(1_001)
+      },
+      'reasonExplanation'
+    ],
+    [
+      {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'privacy_concerns',
+        reasonExplanation: 'unexpected'
+      },
+      'reasonExplanation'
     ],
     [
       {

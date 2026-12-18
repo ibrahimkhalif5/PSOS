@@ -123,7 +123,8 @@ describe('Gmail OAuth routes', () => {
     );
 
     expect(response.status).toBe(401);
-    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.text).toContain('"code":"UNAUTHENTICATED"');
     expect(createAuthorizationUrlMock).not.toHaveBeenCalled();
   });
 
@@ -142,6 +143,7 @@ describe('Gmail OAuth routes', () => {
     const response = await client.get('/api/integrations/gmail/authorize');
 
     expect(response.status).toBe(302);
+    expect(response.headers['cross-origin-opener-policy']).toBe('unsafe-none');
     expect(response.headers.location).toContain(
       'https://accounts.google.com/o/oauth2/v2/auth'
     );
@@ -150,10 +152,11 @@ describe('Gmail OAuth routes', () => {
     expect(createAuthorizationUrlMock).toHaveBeenCalledWith(state);
   });
 
-  it('processes the callback once and returns only safe connection metadata', async () => {
+  it('processes the callback once and returns only a safe correlated completion page', async () => {
     const client = await authenticatedClient();
+    const popupId = '123e4567-e89b-42d3-a456-426614174000';
     const authorization = await client.get(
-      '/api/integrations/gmail/authorize'
+      `/api/integrations/gmail/authorize?popupId=${popupId}`
     );
     const state = new URL(authorization.headers.location).searchParams.get(
       'state'
@@ -163,11 +166,14 @@ describe('Gmail OAuth routes', () => {
       .query({ state, code: 'authorization-code-secret' });
 
     expect(callback.status).toBe(200);
-    expect(callback.body).toEqual({ data: { connection } });
-    expect(JSON.stringify(callback.body)).not.toContain(
-      'authorization-code-secret'
-    );
-    expect(JSON.stringify(callback.body)).not.toContain('token');
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+    expect(callback.text).toContain('"type":"parentsos:oauth-callback"');
+    expect(callback.text).toContain('"flowId":"123e4567-e89b-42d3-a456-426614174000"');
+    expect(callback.text).not.toContain('authorization-code-secret');
+    expect(callback.text).not.toContain('"data"');
+    expect(callback.text).not.toContain('access_token');
+    expect(callback.text).not.toContain('refresh_token');
     expect(completeAuthorizationMock).toHaveBeenCalledWith(
       user.id,
       'authorization-code-secret'
@@ -177,8 +183,29 @@ describe('Gmail OAuth routes', () => {
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code-secret' });
     expect(replay.status).toBe(400);
-    expect(replay.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(replay.headers['content-type']).toContain('text/html');
+    expect(replay.text).toContain('"code":"INVALID_OAUTH_STATE"');
     expect(completeAuthorizationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('communicates Gmail cancellation without exposing raw callback JSON', async () => {
+    const client = await authenticatedClient();
+    const popupId = '123e4567-e89b-42d3-a456-426614174000';
+    const authorization = await client.get(
+      `/api/integrations/gmail/authorize?popupId=${popupId}`
+    );
+    const state = new URL(authorization.headers.location).searchParams.get('state');
+
+    const callback = await client
+      .get('/api/integrations/gmail/callback')
+      .query({ state, error: 'access_denied' });
+
+    expect(callback.status).toBe(400);
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"code":"GMAIL_AUTHORIZATION_CANCELLED"');
+    expect(callback.text).toContain(`"flowId":"${popupId}"`);
+    expect(callback.text).not.toContain('{"error"');
+    expect(completeAuthorizationMock).not.toHaveBeenCalled();
   });
 
   it('logs only a safe callback stage in development', async () => {
@@ -212,7 +239,8 @@ describe('Gmail OAuth routes', () => {
       .query({ state, code: 'private-authorization-code' });
 
     expect(callback.status).toBe(502);
-    expect(callback.body.error.code).toBe('GMAIL_OAUTH_FAILED');
+    expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"code":"GMAIL_OAUTH_FAILED"');
     expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
     expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
     expect(JSON.stringify(error.mock.calls)).not.toContain(
@@ -238,14 +266,16 @@ describe('Gmail OAuth routes', () => {
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code' });
     expect(expired.status).toBe(400);
-    expect(expired.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(expired.headers['content-type']).toContain('text/html');
+    expect(expired.text).toContain('"code":"INVALID_OAUTH_STATE"');
 
     const anotherClient = await authenticatedClient();
     const crossSession = await anotherClient
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code' });
     expect(crossSession.status).toBe(400);
-    expect(crossSession.body.error.code).toBe('INVALID_OAUTH_STATE');
+    expect(crossSession.headers['content-type']).toContain('text/html');
+    expect(crossSession.text).toContain('"code":"INVALID_OAUTH_STATE"');
     expect(completeAuthorizationMock).not.toHaveBeenCalled();
   });
 

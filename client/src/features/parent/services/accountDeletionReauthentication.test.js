@@ -69,6 +69,29 @@ describe('account-deletion reauthentication', () => {
     })
   })
 
+  it('preserves the Other explanation across required Google reauthentication', () => {
+    const explanation = 'The service did not meet my needs.'
+    const navigation = getAccountDeletionReauthenticationNavigation(
+      { pathname: '/parent/settings', search: '', hash: '' },
+      {
+        scope: 'account',
+        reason: 'other',
+        reasonExplanation: explanation,
+        deletionConfirmed: true,
+      },
+    )
+
+    expect(navigation.state.accountDeletionResume).toEqual({
+      scope: 'account',
+      reason: 'other',
+      reasonExplanation: explanation,
+      deletionConfirmed: true,
+    })
+    expect(getAccountDeletionResumeState(
+      navigation.state.accountDeletionResume,
+    )).toEqual(navigation.state.accountDeletionResume)
+  })
+
   it('rejects invalid resume values rather than carrying arbitrary route state', () => {
     expect(getAccountDeletionResumeState({
       scope: 'unexpected',

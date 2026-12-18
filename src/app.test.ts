@@ -17,6 +17,9 @@ describe('GET /api/health', () => {
     expect(response.body).toHaveProperty('service', 'parentsos-backend');
     expect(response.body).toHaveProperty('database', 'disconnected');
     expect(response.body).toHaveProperty('timestamp');
+    expect(response.headers['cross-origin-opener-policy']).toBe(
+      'same-origin-allow-popups'
+    );
   });
 
   it('starts and serves health without Gmail OAuth configuration', async () => {

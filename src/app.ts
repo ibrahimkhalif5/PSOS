@@ -36,6 +36,7 @@ app.set('trust proxy', isProduction ? 1 : false);
 app.use(
   helmet({
     contentSecurityPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginResourcePolicy: { policy: 'cross-origin' }
   })
 );
@@ -54,6 +55,11 @@ app.use(
     skip: (req) =>
       req.path === '/api/integrations/gmail/callback' ||
       req.path === '/api/integrations/calendar/callback' ||
+      req.path === '/api/integrations/gmail/authorize' ||
+      req.path === '/api/integrations/calendar/authorize' ||
+      /^\/api\/integrations\/calendar\/connections\/[^/]+\/authorize-write$/.test(
+        req.path
+      ) ||
       /^\/api\/integrations\/gmail\/connections\/[^/]+\/senders$/.test(
         req.path
       ) ||

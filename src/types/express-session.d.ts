@@ -7,12 +7,14 @@ declare module 'express-session' {
     gmailOAuthState?: {
       value: string;
       expiresAt: number;
+      popupId?: string;
     };
     calendarOAuthState?: {
       value: string;
       expiresAt: number;
       intent?: 'write';
       connectionId?: string;
+      popupId?: string;
     };
   }
 }

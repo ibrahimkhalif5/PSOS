@@ -4,6 +4,7 @@ import { AlertTriangle, House, LockKeyhole, ShieldCheck, Trash2, UserRound, User
 import { getAuthenticatedAccount, requestAccountDeletion, updateAccountProfile } from '../../auth/services/parentAuthService'
 import { AccountDeletionInlineError } from '../components/AccountDeletionInlineError'
 import { AccountDeletionPasswordField } from '../components/AccountDeletionPasswordField'
+import { AccountDeletionReasonField } from '../components/AccountDeletionReasonField'
 import { getDashboardData } from '../services/dashboardService'
 import { getMyHousehold } from '../services/householdService'
 import {
@@ -16,6 +17,11 @@ import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDial
 import { showError, showLoading, showSuccess, updateToast } from '../../../components/ui/notifications/toastService'
 import { getReturnNavigationState } from '../../../services/navigationContext'
 import { accountDeletionErrorMessage } from './accountDeletionErrorMessage'
+import {
+  accountDeletionReasonExplanationError,
+  buildAccountDeletionRequest,
+  updateAccountDeletionReason,
+} from './accountDeletionReason'
 
 const deletionReasons = [
   ['not_using_service', 'I no longer use ParentSOS'],
@@ -49,6 +55,8 @@ export default function AccountSettingsPage() {
   const [attempt, setAttempt] = useState(0)
   const [deletionScope, setDeletionScope] = useState(() => resumedDeletion?.scope || 'account')
   const [deletionReason, setDeletionReason] = useState(() => resumedDeletion?.reason || '')
+  const [deletionReasonExplanation, setDeletionReasonExplanation] = useState(() => resumedDeletion?.reasonExplanation || '')
+  const [deletionReasonExplanationError, setDeletionReasonExplanationError] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [deletionConfirmed, setDeletionConfirmed] = useState(() => resumedDeletion?.deletionConfirmed || false)
   const [deletionError, setDeletionError] = useState('')
@@ -147,6 +155,15 @@ export default function AccountSettingsPage() {
       setDeletionError('Choose a reason before continuing.')
       return
     }
+    const reasonExplanationError = accountDeletionReasonExplanationError(
+      deletionReason,
+      deletionReasonExplanation,
+    )
+    if (reasonExplanationError) {
+      setDeletionReasonExplanationError(reasonExplanationError)
+      return
+    }
+    setDeletionReasonExplanationError('')
     if (!deletionConfirmed) {
       setDeletionError('Confirm that you understand this deletion is permanent.')
       return
@@ -163,6 +180,7 @@ export default function AccountSettingsPage() {
     const navigation = getAccountDeletionReauthenticationNavigation(location, {
       scope: deletionScope,
       reason: deletionReason,
+      reasonExplanation: deletionReasonExplanation,
       deletionConfirmed,
     })
     closeAccountManagement()
@@ -181,12 +199,12 @@ export default function AccountSettingsPage() {
     setDeletingAccount(true)
     setDeletionError('')
     try {
-      const result = await requestAccountDeletion({
-        confirmDeletion: true,
+      const result = await requestAccountDeletion(buildAccountDeletionRequest({
         scope: deletionScope,
         reason: deletionReason,
-        ...(requiresCurrentPassword(registrationMethod) && currentPassword ? { currentPassword } : {}),
-      })
+        reasonExplanation: deletionReasonExplanation,
+        currentPassword: requiresCurrentPassword(registrationMethod) ? currentPassword : undefined,
+      }))
       if (!result.data?.deletionCompleted) {
         throw new Error('The account deletion could not be confirmed. Please try again.')
       }
@@ -305,10 +323,26 @@ export default function AccountSettingsPage() {
                 </span>
               </label>
             </fieldset>
-            <label className="settings-field">Reason for leaving<select value={deletionReason} onChange={(event) => setDeletionReason(event.target.value)} required disabled={loading || deletingAccount}>
-              <option value="">Select a reason</option>
-              {deletionReasons.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select></label>
+            <AccountDeletionReasonField
+              reasons={deletionReasons}
+              reason={deletionReason}
+              onReasonChange={(event) => {
+                const next = updateAccountDeletionReason({
+                  reason: deletionReason,
+                  reasonExplanation: deletionReasonExplanation,
+                }, event.target.value)
+                setDeletionReason(next.reason)
+                setDeletionReasonExplanation(next.reasonExplanation)
+                setDeletionReasonExplanationError('')
+              }}
+              reasonExplanation={deletionReasonExplanation}
+              onReasonExplanationChange={(event) => {
+                setDeletionReasonExplanation(event.target.value)
+                if (event.target.value.trim()) setDeletionReasonExplanationError('')
+              }}
+              reasonExplanationError={deletionReasonExplanationError}
+              disabled={loading || deletingAccount}
+            />
             <AccountDeletionPasswordField
               registrationMethod={registrationMethod}
               value={currentPassword}

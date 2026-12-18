@@ -25,7 +25,7 @@ Family integrates household creation/lookup, family-member create/list/read/upda
 
 - Dashboard uses `GET /api/dashboard/me` for account, household, provider connection and setup information. Its four activity sections are explicitly `not_implemented`; the UI does not present sample activity as live data.
 - Summary Preferences reads and saves `GET`/`PUT /api/summary-preferences/me`. The backend currently returns `deliverySchedulingActive:false`; saving a preference does not schedule or send a summary.
-- Connected Accounts uses Gmail and Calendar authorize, callback, connection, source/calendar selection, and disconnect APIs. Gmail sender search supports continuation tokens. OAuth callbacks are backend-owned and return in the popup; the parent window confirms connections by polling the list API.
+- Connected Accounts uses Gmail and Calendar authorize, callback, connection, source/calendar selection, and disconnect APIs. Gmail sender search supports continuation tokens. A shared, origin-validated callback page notifies the correlated popup opener and closes the popup; the parent then refreshes the connection APIs.
 - Family Calendar reads selected Google Calendar events and supports continuation pages, using the backend's read-only event fields and date-range bounds. The UI does not create, edit, or delete calendar events.
 
 Gmail/Calendar require backend Google OAuth credentials, provider callback URLs, and the 32-byte `GOOGLE_TOKEN_ENCRYPTION_KEY`. The callback origin, client ID, browser cookie, provider consent screen, and authorized JavaScript origins must match the deployment.

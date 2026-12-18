@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDial
 import { showError, showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
 import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
 import { getReturnNavigationState } from '../../../services/navigationContext'
+import { launchOAuthPopup } from '../../../services/oauthPopup'
 
 const providers = [
   {
@@ -43,18 +44,6 @@ function connectionStamp(connection) {
 
 function hasConnectionChanged(before, connections) {
   return connections.find((connection) => !before.has(connection.id) || before.get(connection.id) !== connectionStamp(connection))
-}
-
-function delay(milliseconds) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
-}
-
-function closePopupSafely(popup) {
-  try {
-    if (popup) popup.close()
-  } catch {
-    // The popup may have navigated to a cross-origin provider.
-  }
 }
 
 export default function ConnectedAccountsPage() {
@@ -105,7 +94,7 @@ export default function ConnectedAccountsPage() {
     refreshConnections().catch(() => {})
     return () => {
       mounted.current = false
-      closePopupSafely(oauthPopup.current)
+      oauthPopup.current?.cancel()
     }
   }, [refreshConnections])
 
@@ -340,65 +329,75 @@ export default function ConnectedAccountsPage() {
     const source = provider === 'gmail' ? gmailConnections : calendarConnections
     const before = new Map(source.map((connection) => [connection.id, connectionStamp(connection)]))
     const url = provider === 'gmail' ? getGmailAuthorizationUrl() : getCalendarAuthorizationUrl()
-    const popup = window.open(url, `parentsos-${provider}-authorization`, 'popup=yes,width=620,height=760,resizable=yes,scrollbars=yes')
-    if (!popup) {
+    const flow = launchOAuthPopup({
+      url,
+      provider,
+      verifyCompletion: async () => {
+        const connections = provider === 'gmail'
+          ? await listGmailConnections()
+          : await listCalendarConnections()
+        return Boolean(hasConnectionChanged(before, connections))
+      },
+    })
+    if (!flow.opened) {
+      if (flow.reason === 'busy') {
+        setConnectMessage('Another authorization window is already open. Finish or close it before starting another.')
+        return
+      }
       setConnectMessage('The authorization window was blocked. Allow pop-ups for ParentSOS and try again.')
       return
     }
-    oauthPopup.current = popup
+    oauthPopup.current = flow
     setConnectBusy(provider)
     setConnectMessage(`Complete ${provider === 'gmail' ? 'Gmail' : 'Google Calendar'} authorization in the pop-up. We’ll let you know when it’s connected.`)
-    let connected = false
     try {
-      for (let poll = 0; poll < 430 && mounted.current; poll += 1) {
-        await delay(1400)
-        if (!mounted.current) return
-        const connections = provider === 'gmail' ? await listGmailConnections() : await listCalendarConnections()
-        const updated = hasConnectionChanged(before, connections)
-        if (updated) {
-          connected = true
-          if (provider === 'gmail') setGmailConnections(connections)
-          else setCalendarConnections(connections)
-          closePopupSafely(popup)
-          updateToast(showLoading('Finalizing connection…', 'Refreshing connected account details.'), 'success', 'Google Account Connected', `${updated.email} is connected.`)
-          setConnectMessage('Authorization completed. You can now manage this connection below.')
-          break
+      const outcome = await flow.result
+      if (!mounted.current || outcome.status === 'cancelled') return
+
+      const latest = await refreshConnections()
+      const latestConnections = provider === 'gmail' ? latest.gmail : latest.calendar
+      const updated = hasConnectionChanged(before, latestConnections)
+      if (outcome.status === 'success' || updated) {
+        const connected = updated || latestConnections[0]
+        setConnectMessage('Authorization completed. Your connection status has been refreshed.')
+        if (connected) {
+          updateToast(
+            'parentsos-oauth-complete',
+            'success',
+            'Google Account Connected',
+            `${connected.email} is connected.`,
+          )
+        } else {
+          showWarning('Authorization completed', 'Refresh Connected Accounts to review the latest status.')
         }
-      }
-      if (!connected && mounted.current) {
-        for (let check = 0; check < 2; check += 1) {
-          await delay(600)
-          const connections = provider === 'gmail' ? await listGmailConnections() : await listCalendarConnections()
-          const updated = hasConnectionChanged(before, connections)
-          if (updated) {
-            connected = true
-            if (provider === 'gmail') setGmailConnections(connections)
-            else setCalendarConnections(connections)
-            closePopupSafely(popup)
-            setConnectMessage('Authorization completed. You can now manage this connection below.')
-            updateToast('parentsos-oauth-complete', 'success', 'Google Account Connected', `${updated.email} is connected.`)
-            break
-          }
+      } else if (outcome.status === 'failure') {
+        const message = getOAuthCallbackFailureMessage(provider, { code: outcome.code })
+        setConnectMessage(message)
+        if (outcome.code?.endsWith('_AUTHORIZATION_CANCELLED')) {
+          showWarning('Google Authorization Not Completed', message, { id: 'parentsos-oauth-incomplete' })
+        } else {
+          showError('Google Authorization Could Not Be Completed', message)
         }
-      }
-      if (!connected && mounted.current) {
-        const message = getOAuthPopupClosedMessage(provider, popup.closed)
+      } else {
+        const popupClosed = outcome.status === 'closed'
+        const message = getOAuthPopupClosedMessage(
+          provider,
+          popupClosed,
+          'connect',
+          outcome.status === 'timeout',
+        )
         setConnectMessage(message)
         showWarning('Google Authorization Not Completed', message, { id: 'parentsos-oauth-incomplete' })
       }
     } catch (error) {
       if (mounted.current) {
-        const message = error.code?.startsWith('GMAIL_') || error.code?.startsWith('CALENDAR_') || error.code === 'INVALID_OAUTH_STATE'
-          ? getOAuthCallbackFailureMessage(provider, error)
-          : describeError(error, provider === 'gmail' ? 'Gmail' : 'Calendar')
+        const message = describeError(error, provider === 'gmail' ? 'Gmail' : 'Calendar')
         setConnectMessage(message)
         showError('Google Authorization Could Not Be Completed', message)
       }
-      closePopupSafely(popup)
     } finally {
-      oauthPopup.current = null
+      if (oauthPopup.current === flow) oauthPopup.current = null
       if (mounted.current) setConnectBusy('')
-      if (connected && mounted.current) refreshConnections().catch(() => {})
     }
   }
 

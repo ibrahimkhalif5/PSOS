@@ -113,11 +113,16 @@
 .deletion-option__warning svg { flex: none; margin-top: 1px; }
 .account-management-dialog .settings-field { gap: 6px; margin: 0; font-size: 10px; }
 .account-management-dialog .deletion-form .settings-field input,.account-management-dialog .deletion-form .settings-field select { min-height: 39px; padding: 8px 10px; font-size: 11px; }
+.account-management-dialog .deletion-form .settings-field textarea { width: 100%; min-height: 86px; padding: 9px 10px; border: 1px solid #e1e2dc; border-radius: 7px; background: #fff; color: #4e514b; font: inherit; font-size: 11px; line-height: 1.5; resize: vertical; }
+.account-management-dialog .deletion-form .settings-field textarea:focus { border-color: var(--teal); outline: 2px solid rgba(60,143,156,.16); }
+.account-deletion-explanation__error { color: #a34031!important; font-size: 10px; font-weight: 600!important; line-height: 1.45; }
 .account-management-dialog .deletion-confirmation { font-size: 10px; }
 .account-management-dialog__footer { display: flex; justify-content: flex-end; gap: 9px; padding-top: 3px; }
 .account-management-cancel { min-height: 38px; padding: 0 15px; border: 1px solid #dedfd9; border-radius: 8px; background: #fff; color: #5e655f; font: inherit; font-size: 10px; font-weight: 750; cursor: pointer; }
 .account-management-dialog__footer .deletion-action { min-height: 38px; margin: 0; padding: 0 13px; font-size: 10px; }
 .privacy-settings-panel > .demo-footnote { margin-top: 13px; }
+.oauth-popup-bridge { display: grid; min-height: 100vh; place-content: center; gap: 12px; padding: 24px; color: #454842; text-align: center; }
+.oauth-popup-bridge button { justify-self: center; min-height: 38px; padding: 0 16px; border: 1px solid #d8c6bd; border-radius: 8px; background: #fffaf7; color: #855747; font: inherit; font-weight: 700; cursor: pointer; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
 @media (max-width: 600px) {

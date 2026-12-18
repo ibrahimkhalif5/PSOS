@@ -923,6 +923,46 @@ describe('/api/auth/account-deletion', () => {
     );
   });
 
+  it('passes the Other explanation through the account-deletion API', async () => {
+    requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+    const client = await signedInClient();
+    const requestBody = {
+      confirmDeletion: true,
+      scope: 'account',
+      reason: 'other',
+      reasonExplanation: 'The service did not meet my needs.',
+      currentPassword: body.currentPassword
+    };
+
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(requestBody);
+
+    expect(response.status).toBe(200);
+    expect(requestAccountDeletionMock).toHaveBeenCalledWith(
+      user.id,
+      requestBody,
+      expect.any(Number)
+    );
+  });
+
+  it('rejects Other without an explanation before calling deletion service', async () => {
+    const client = await signedInClient();
+
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send({
+        ...body,
+        reason: 'other'
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details.reasonExplanation).toBeDefined();
+    expect(requestAccountDeletionMock).not.toHaveBeenCalled();
+  });
+
   it('records recent authentication for Google-only deletion requests', async () => {
     authenticateWithGoogleMock.mockResolvedValue({
       status: 'authenticated',

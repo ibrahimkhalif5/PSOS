@@ -27,6 +27,8 @@ import Login from '../features/auth/pages/Login'
 import Dashboard from '../features/admin/pages/Dashboard'
 import ProtectedRoute from './ProtectedRoute'
 import { ClipboardCheck, Files } from 'lucide-react'
+import { OAuthCallbackResultHandler } from './OAuthCallbackResultHandler'
+import OAuthPopupCompletionBridge from './OAuthPopupCompletionBridge'
 
 function NotFound() {
   return <section className="legal-page"><div className="container legal-copy"><p className="eyebrow">Page not found</p><h1>That page does not exist.</h1><p>Return to the ParentSOS homepage to continue.</p></div></section>
@@ -49,7 +51,8 @@ function SessionExpiryHandler() {
 }
 
 export default function AppRoutes() {
-  return <BrowserRouter><SessionExpiryHandler /><Toaster position="top-right" theme="light" expand={false} visibleToasts={4} gap={10} offset={{ top: 18, right: 18 }} mobileOffset={{ top: 10, right: 10 }} closeButton={false} /><Routes>
+  return <BrowserRouter><SessionExpiryHandler /><OAuthCallbackResultHandler /><Toaster position="top-right" theme="light" expand={false} visibleToasts={4} gap={10} offset={{ top: 18, right: 18 }} mobileOffset={{ top: 10, right: 10 }} closeButton={false} /><Routes>
+    <Route path="/oauth/popup-complete" element={<OAuthPopupCompletionBridge />} />
     <Route element={<PublicLayout />}>
       <Route path="/" element={<Home />} />
       <Route path="/about" element={<About />} />
