@@ -10,16 +10,22 @@ import {
   type CalendarConnection,
   type CalendarConnectionStatus
 } from '../models/CalendarConnection.js';
+import { calendarEventsWriteScope } from './calendarScopes.js';
 import {
   decryptGoogleOAuthToken,
   encryptGoogleOAuthToken
 } from './gmailTokenEncryption.js';
+import type {
+  CalendarEventCreateInput,
+  CalendarEventUpdateInput
+} from '../validation/calendarEventWrite.js';
 
 export interface CalendarConnectionSummary {
   id: string;
   email: string;
   status: CalendarConnectionStatus;
   selectedCalendarIds: string[];
+  canWriteEvents: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,11 +66,42 @@ export interface UpcomingCalendarEventPage {
   nextPageToken?: string;
 }
 
+export interface CalendarWrittenEvent {
+  id: string;
+  summary?: string;
+  htmlLink?: string;
+  status?: string;
+  start?: UpcomingCalendarEvent['start'];
+  end?: UpcomingCalendarEvent['end'];
+  description?: string;
+  location?: string;
+}
+
+export type CalendarEventWriteResult<T> =
+  | { status: 'not-found' }
+  | { status: 'reconnect-required' }
+  | { status: 'write-authorization-required' }
+  | { status: 'calendar-not-selected' }
+  | { status: 'calendar-not-available' }
+  | { status: 'calendar-not-editable' }
+  | { status: 'event-not-found' }
+  | { status: 'recurring-series' }
+  | { status: 'invalid-event-time' }
+  | { status: 'provider-failed' }
+  | { status: 'ok'; value: T };
+
+export type CalendarWriteAuthorizationResult =
+  | { status: 'not-found' }
+  | { status: 'reconnect-required' }
+  | { status: 'already-authorized' }
+  | { status: 'ok'; value: { email: string } };
+
 function toSummary(connection: {
   _id: Types.ObjectId;
   email: string;
   status: CalendarConnectionStatus;
   selectedCalendarIds: string[];
+  grantedScopes?: string[];
   createdAt: Date;
   updatedAt: Date;
 }): CalendarConnectionSummary {
@@ -73,6 +110,9 @@ function toSummary(connection: {
     email: connection.email,
     status: connection.status,
     selectedCalendarIds: connection.selectedCalendarIds,
+    canWriteEvents:
+      connection.status === 'connected' &&
+      (connection.grantedScopes ?? []).includes(calendarEventsWriteScope),
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt
   };
@@ -85,16 +125,25 @@ export async function saveCalendarAuthorization(
     access_token?: string | null;
     refresh_token?: string | null;
     expiry_date?: number | null;
-  }
-): Promise<CalendarConnectionSummary> {
+    scope?: string | null;
+  },
+  options: { expectedConnectionId?: string } = {}
+): Promise<CalendarConnectionSummary | null> {
   if (!Types.ObjectId.isValid(userId) || !tokens.access_token) {
     throw new Error('Calendar authorization result is invalid.');
+  }
+  if (
+    options.expectedConnectionId !== undefined &&
+    !Types.ObjectId.isValid(options.expectedConnectionId)
+  ) {
+    return null;
   }
 
   const configuration = getCalendarOAuthConfiguration();
   const set: {
     encryptedAccessToken: string;
     accessTokenExpiresAt: Date | null;
+    grantedScopes: string[];
     status: 'connected';
     encryptedRefreshToken?: string;
   } = {
@@ -105,6 +154,9 @@ export async function saveCalendarAuthorization(
     accessTokenExpiresAt: tokens.expiry_date
       ? new Date(tokens.expiry_date)
       : null,
+    grantedScopes: (tokens.scope ?? '')
+      .split(/\s+/)
+      .filter(Boolean),
     status: 'connected'
   };
   if (tokens.refresh_token) {
@@ -114,8 +166,15 @@ export async function saveCalendarAuthorization(
     );
   }
 
+  const filter = {
+    user: new Types.ObjectId(userId),
+    email,
+    ...(options.expectedConnectionId
+      ? { _id: new Types.ObjectId(options.expectedConnectionId) }
+      : {})
+  };
   const connection = await CalendarConnectionModel.findOneAndUpdate(
-    { user: new Types.ObjectId(userId), email },
+    filter,
     {
       $set: set,
       $setOnInsert: {
@@ -124,9 +183,17 @@ export async function saveCalendarAuthorization(
         selectedCalendarIds: []
       }
     },
-    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    {
+      new: true,
+      ...(options.expectedConnectionId ? {} : { upsert: true }),
+      runValidators: true,
+      setDefaultsOnInsert: true
+    }
   );
-  if (!connection) throw new Error('Calendar connection could not be saved.');
+  if (!connection) {
+    if (options.expectedConnectionId) return null;
+    throw new Error('Calendar connection could not be saved.');
+  }
   return toSummary(connection);
 }
 
@@ -138,11 +205,39 @@ export async function listCalendarConnections(
   const connections = await CalendarConnectionModel.find({
     user: new Types.ObjectId(userId)
   })
-    .select('email status selectedCalendarIds createdAt updatedAt')
+    .select('email status selectedCalendarIds grantedScopes createdAt updatedAt')
     .sort({ createdAt: 1 })
     .lean();
 
   return connections.map((connection) => toSummary(connection));
+}
+
+export async function getCalendarWriteAuthorizationStatus(
+  userId: string,
+  connectionId: string
+): Promise<CalendarWriteAuthorizationResult> {
+  if (
+    !Types.ObjectId.isValid(userId) ||
+    !Types.ObjectId.isValid(connectionId)
+  ) {
+    return { status: 'not-found' };
+  }
+
+  const connection = await CalendarConnectionModel.findOne({
+    _id: new Types.ObjectId(connectionId),
+    user: new Types.ObjectId(userId)
+  })
+    .select('email status grantedScopes')
+    .lean()
+    .exec();
+  if (!connection) return { status: 'not-found' };
+  if (connection.status === 'reconnect_required') {
+    return { status: 'reconnect-required' };
+  }
+  if ((connection.grantedScopes ?? []).includes(calendarEventsWriteScope)) {
+    return { status: 'already-authorized' };
+  }
+  return { status: 'ok', value: { email: connection.email } };
 }
 
 async function findOwnedConnection(
@@ -414,6 +509,330 @@ export async function getUpcomingCalendarEvents(
     }
     if (error instanceof CalendarOAuthConfigurationError) throw error;
     throw new Error('Upcoming calendar events could not be retrieved.');
+  }
+}
+
+function getProviderStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const response = (error as { response?: { status?: unknown } }).response;
+  return typeof response?.status === 'number' ? response.status : undefined;
+}
+
+function isAuthenticationFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as {
+    code?: unknown;
+    response?: { status?: unknown; data?: { error?: unknown } };
+  };
+  return (
+    value.response?.status === 401 ||
+    value.code === 'invalid_grant' ||
+    value.response?.data?.error === 'invalid_grant'
+  );
+}
+
+function toWrittenEvent(
+  event: {
+    id?: string | null;
+    summary?: string | null;
+    htmlLink?: string | null;
+    status?: string | null;
+    start?: {
+      date?: string | null;
+      dateTime?: string | null;
+      timeZone?: string | null;
+    } | null;
+    end?: {
+      date?: string | null;
+      dateTime?: string | null;
+      timeZone?: string | null;
+    } | null;
+    description?: string | null;
+    location?: string | null;
+  }
+): CalendarWrittenEvent | null {
+  if (!event.id) return null;
+  return {
+    id: event.id,
+    ...(event.summary == null ? {} : { summary: event.summary }),
+    ...(event.htmlLink == null ? {} : { htmlLink: event.htmlLink }),
+    ...(event.status == null ? {} : { status: event.status }),
+    ...(event.start == null
+      ? {}
+      : {
+          start: {
+            date: event.start.date ?? undefined,
+            dateTime: event.start.dateTime ?? undefined,
+            timeZone: event.start.timeZone ?? undefined
+          }
+        }),
+    ...(event.end == null
+      ? {}
+      : {
+          end: {
+            date: event.end.date ?? undefined,
+            dateTime: event.end.dateTime ?? undefined,
+            timeZone: event.end.timeZone ?? undefined
+          }
+        }),
+    ...(event.description == null ? {} : { description: event.description }),
+    ...(event.location == null ? {} : { location: event.location })
+  };
+}
+
+type WritableCalendarResult =
+  | {
+      status:
+        | 'not-found'
+        | 'reconnect-required'
+        | 'write-authorization-required'
+        | 'calendar-not-selected'
+        | 'calendar-not-available'
+        | 'calendar-not-editable'
+        | 'provider-failed';
+    }
+  | {
+      status: 'ok';
+      calendar: ReturnType<typeof google.calendar>;
+      connection: HydratedDocument<CalendarConnection>;
+    };
+
+async function getWritableCalendar(
+  userId: string,
+  connectionId: string,
+  calendarId: string
+): Promise<WritableCalendarResult> {
+  const connection = await findOwnedConnection(userId, connectionId);
+  if (!connection) return { status: 'not-found' };
+  if (connection.status === 'reconnect_required') {
+    return { status: 'reconnect-required' };
+  }
+  if (!connection.selectedCalendarIds.includes(calendarId)) {
+    return { status: 'calendar-not-selected' };
+  }
+  if (!(connection.grantedScopes ?? []).includes(calendarEventsWriteScope)) {
+    return { status: 'write-authorization-required' };
+  }
+
+  try {
+    const { calendar } = createCalendarClient(connection);
+    const result = await calendar.calendarList.get({
+      calendarId,
+      fields: 'id,accessRole'
+    });
+    if (result.data.accessRole !== 'writer' && result.data.accessRole !== 'owner') {
+      return { status: 'calendar-not-editable' };
+    }
+    return { status: 'ok', calendar, connection };
+  } catch (error) {
+    if (isAuthenticationFailure(error)) {
+      await markReconnectRequired(connection);
+      return { status: 'reconnect-required' };
+    }
+    if (error instanceof CalendarOAuthConfigurationError) throw error;
+    if (getProviderStatus(error) === 403) {
+      return { status: 'calendar-not-editable' };
+    }
+    if (getProviderStatus(error) === 404) {
+      return { status: 'calendar-not-available' };
+    }
+    return { status: 'provider-failed' };
+  }
+}
+
+async function mapWriteFailure(
+  error: unknown,
+  connection: HydratedDocument<CalendarConnection>,
+  operation: 'create' | 'update' | 'delete'
+): Promise<CalendarEventWriteResult<never>> {
+  if (isAuthenticationFailure(error)) {
+    await markReconnectRequired(connection);
+    return { status: 'reconnect-required' };
+  }
+  if (error instanceof CalendarOAuthConfigurationError) throw error;
+  const status = getProviderStatus(error);
+  if (status === 403) return { status: 'calendar-not-editable' };
+  if (status === 404) {
+    return {
+      status:
+        operation === 'create' ? 'calendar-not-available' : 'event-not-found'
+    };
+  }
+  return { status: 'provider-failed' };
+}
+
+export async function createCalendarEvent(
+  userId: string,
+  connectionId: string,
+  input: CalendarEventCreateInput
+): Promise<CalendarEventWriteResult<CalendarWrittenEvent>> {
+  const writable = await getWritableCalendar(
+    userId,
+    connectionId,
+    input.calendarId
+  );
+  if (writable.status !== 'ok') return writable;
+
+  try {
+    const response = await writable.calendar.events.insert({
+      calendarId: input.calendarId,
+      sendUpdates: 'none',
+      requestBody: {
+        summary: input.title,
+        start: { dateTime: input.start, timeZone: input.timeZone },
+        end: { dateTime: input.end, timeZone: input.timeZone },
+        ...(input.description === undefined
+          ? {}
+          : { description: input.description }),
+        ...(input.location === undefined ? {} : { location: input.location })
+      },
+      fields:
+        'id,summary,htmlLink,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),description,location'
+    });
+    const event = toWrittenEvent(response.data);
+    return event
+      ? { status: 'ok', value: event }
+      : { status: 'provider-failed' };
+  } catch (error) {
+    return await mapWriteFailure(error, writable.connection, 'create');
+  }
+}
+
+export async function updateCalendarEvent(
+  userId: string,
+  connectionId: string,
+  eventId: string,
+  input: CalendarEventUpdateInput
+): Promise<CalendarEventWriteResult<CalendarWrittenEvent>> {
+  const writable = await getWritableCalendar(
+    userId,
+    connectionId,
+    input.calendarId
+  );
+  if (writable.status !== 'ok') return writable;
+
+  const { calendar, connection } = writable;
+  if (input.start !== undefined || input.end !== undefined) {
+    try {
+      const current = await calendar.events.get({
+        calendarId: input.calendarId,
+        eventId,
+        fields: 'id,start(dateTime),end(dateTime)'
+      });
+      const currentStart = current.data.start?.dateTime;
+      const currentEnd = current.data.end?.dateTime;
+      if (!currentStart || !currentEnd) {
+        return { status: 'invalid-event-time' };
+      }
+      const start = input.start ?? currentStart;
+      const end = input.end ?? currentEnd;
+      if (
+        !Number.isFinite(Date.parse(start)) ||
+        !Number.isFinite(Date.parse(end)) ||
+        Date.parse(start) >= Date.parse(end)
+      ) {
+        return { status: 'invalid-event-time' };
+      }
+    } catch (error) {
+      if (isAuthenticationFailure(error)) {
+        await markReconnectRequired(connection);
+        return { status: 'reconnect-required' };
+      }
+      if (error instanceof CalendarOAuthConfigurationError) throw error;
+      if (getProviderStatus(error) === 404) {
+        return { status: 'event-not-found' };
+      }
+      if (getProviderStatus(error) === 403) {
+        return { status: 'calendar-not-editable' };
+      }
+      return { status: 'provider-failed' };
+    }
+  }
+
+  const requestBody: {
+    summary?: string;
+    start?: { dateTime: string; timeZone?: string };
+    end?: { dateTime: string; timeZone?: string };
+    description?: string;
+    location?: string;
+  } = {};
+  if (input.title !== undefined) requestBody.summary = input.title;
+  if (input.start !== undefined) {
+    requestBody.start = {
+      dateTime: input.start,
+      ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone })
+    };
+  }
+  if (input.end !== undefined) {
+    requestBody.end = {
+      dateTime: input.end,
+      ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone })
+    };
+  }
+  if (input.description !== undefined) {
+    requestBody.description = input.description;
+  }
+  if (input.location !== undefined) requestBody.location = input.location;
+
+  try {
+    const response = await calendar.events.patch({
+      calendarId: input.calendarId,
+      eventId,
+      requestBody,
+      sendUpdates: 'none',
+      fields:
+        'id,summary,htmlLink,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),description,location'
+    });
+    const event = toWrittenEvent(response.data);
+    return event
+      ? { status: 'ok', value: event }
+      : { status: 'provider-failed' };
+  } catch (error) {
+    if (isAuthenticationFailure(error)) {
+      await markReconnectRequired(connection);
+      return { status: 'reconnect-required' };
+    }
+    if (error instanceof CalendarOAuthConfigurationError) throw error;
+    if (getProviderStatus(error) === 404) {
+      return { status: 'event-not-found' };
+    }
+    if (getProviderStatus(error) === 403) {
+      return { status: 'calendar-not-editable' };
+    }
+    return { status: 'provider-failed' };
+  }
+}
+
+export async function deleteCalendarEvent(
+  userId: string,
+  connectionId: string,
+  eventId: string,
+  calendarId: string
+): Promise<CalendarEventWriteResult<undefined>> {
+  const writable = await getWritableCalendar(userId, connectionId, calendarId);
+  if (writable.status !== 'ok') return writable;
+
+  try {
+    const existing = await writable.calendar.events.get({
+      calendarId,
+      eventId,
+      fields: 'id,recurrence,recurringEventId'
+    });
+    if (
+      (existing.data.recurrence?.length ?? 0) > 0 &&
+      !existing.data.recurringEventId
+    ) {
+      return { status: 'recurring-series' };
+    }
+
+    await writable.calendar.events.delete({
+      calendarId,
+      eventId,
+      sendUpdates: 'none'
+    });
+    return { status: 'ok', value: undefined };
+  } catch (error) {
+    return await mapWriteFailure(error, writable.connection, 'delete');
   }
 }
 

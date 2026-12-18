@@ -6,6 +6,10 @@
         "command": [
           "https://mcp.netlify.com/mcp"
         ]
+      },
+      "figma": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp"
       }
     }
   }

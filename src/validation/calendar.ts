@@ -75,7 +75,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isRfc3339DateTime(value: string): boolean {
+export function isValidCalendarDateTime(value: string): boolean {
   const match =
     /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/i.exec(
       value
@@ -161,7 +161,7 @@ export function validateCalendarEventsQuery(
   if (input.timeMin !== undefined) {
     if (
       typeof input.timeMin !== 'string' ||
-      !isRfc3339DateTime(input.timeMin)
+      !isValidCalendarDateTime(input.timeMin)
     ) {
       errors.timeMin = 'Must be a valid RFC3339 date-time.';
     } else {
@@ -173,7 +173,7 @@ export function validateCalendarEventsQuery(
   if (input.timeMax !== undefined) {
     if (
       typeof input.timeMax !== 'string' ||
-      !isRfc3339DateTime(input.timeMax)
+      !isValidCalendarDateTime(input.timeMax)
     ) {
       errors.timeMax = 'Must be a valid RFC3339 date-time.';
     } else {

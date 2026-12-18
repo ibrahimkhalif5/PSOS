@@ -89,6 +89,16 @@ export function GoogleSignInButton({ onCredential, disabled = false, onError }) 
   </div>
 }
 
+export function GoogleSignInTrigger({ onClick, disabled = false }) {
+  return <button
+    className="parent-social-button parent-social-google"
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    aria-haspopup="dialog"
+  ><GoogleLogo /><span>Continue with Google</span></button>
+}
+
 function GoogleLogo() {
   return <svg className="parent-social-google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
     <path fill="#4285F4" d="M43.6 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11c-.5 2.7-2 5-4.3 6.5v5.4h7c4.1-3.8 6.4-9.3 6.4-15.9z" />

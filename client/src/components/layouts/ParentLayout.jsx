@@ -103,7 +103,7 @@ export default function ParentLayout() {
           <div className="parent-topbar-right">
             <div className="parent-popover-wrap">
               <button className={`parent-notification-button ${notificationsOpen ? 'is-active' : ''}`} type="button" aria-label="Notifications status" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}><Bell size={19} /></button>
-              {notificationsOpen && <div className="parent-popover notification-popover" role="status"><b>Notifications are not available yet</b><p>The backend does not currently provide notification or reminder endpoints.</p></div>}
+              {notificationsOpen && <div className="parent-popover notification-popover" role="status"><b>Notifications aren’t available yet</b><p>Check back here for important updates from your family space.</p></div>}
             </div>
            <div className="parent-popover-wrap">
               <button className="parent-profile-button" type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><span className="parent-avatar">{avatar}</span><span className="parent-profile-name"><b>{accountName}</b><small>Parent account</small></span><ChevronDown size={15} /></button>

@@ -42,6 +42,35 @@ describe('Gmail OAuth environment', () => {
     ).toThrow(GmailOAuthConfigurationError);
   });
 
+  it('uses the exact production callback URLs supplied by deployment config', () => {
+    const gmailCallback =
+      'https://api.example.test/api/integrations/gmail/callback';
+    const calendarCallback =
+      'https://api.example.test/api/integrations/calendar/callback';
+
+    expect(
+      getGmailOAuthConfiguration(
+        {
+          ...validEnvironment,
+          NODE_ENV: 'production',
+          GOOGLE_OAUTH_CALLBACK_URL: gmailCallback
+        },
+        'production'
+      ).callbackUrl
+    ).toBe(gmailCallback);
+
+    expect(
+      getCalendarOAuthConfiguration(
+        {
+          ...validEnvironment,
+          NODE_ENV: 'production',
+          GOOGLE_CALENDAR_OAUTH_CALLBACK_URL: calendarCallback
+        },
+        'production'
+      ).callbackUrl
+    ).toBe(calendarCallback);
+  });
+
   it('uses a separate Calendar callback and shared encryption key', () => {
     const configuration = getCalendarOAuthConfiguration(
       {

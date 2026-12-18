@@ -15,7 +15,7 @@ function renderInRouter(element, initialEntry) {
 }
 
 describe('parent authentication pages', () => {
-  it('renders the compact registration card, required consent, and password visibility controls', () => {
+  it('renders the compact registration card, registration details, and password visibility controls', () => {
     const markup = renderInRouter(createElement(ParentRegister), {
       pathname: '/register',
       state: { from: { pathname: '/accept-invitation', hash: '#token=invitation-token' } },
@@ -39,17 +39,11 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('Password <span class="registration-required-indicator" aria-hidden="true">*</span>')
     expect(markup).toContain('Confirm password <span class="registration-required-indicator" aria-hidden="true">*</span>')
     expect(markup).not.toContain('Last name <span class="registration-required-indicator"')
-    expect(markup).toContain('I&#x27;m 18 or older.')
-    expect(markup).toContain('Terms of Use')
-    expect(markup).toContain('href="/terms-of-service?returnTo=%2Fregister"')
-    expect(markup).toContain('Privacy Policy')
-    expect(markup).toContain('href="/privacy-policy?returnTo=%2Fregister"')
     expect(markup).toContain('<fieldset class="registration-fields">')
-    expect(markup).toContain('name="ageConfirmed"')
-    expect(markup).toContain('type="checkbox" required="" name="ageConfirmed"')
-    expect(markup).toContain('type="checkbox" required="" name="legalConsent"')
-    expect(markup).toContain('class="button parent-submit" type="submit" disabled=""')
+    expect(markup).not.toContain('registration-consent-option')
+    expect(markup).toContain('class="button parent-submit" type="submit"')
     expect(markup).toContain('Continue with Google')
+    expect(markup).toContain('aria-haspopup="dialog"')
     expect(markup).toContain('Continue with Apple')
     expect(markup).toContain('parent-social-google-wrap')
     expect(markup).toContain('parent-social-apple')
@@ -90,6 +84,22 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('aria-pressed="false"')
     expect(markup).not.toContain('parent-auth-page-split')
     expect(markup).not.toContain('Remember me')
+  })
+
+  it('shows a reauthentication prompt and keeps the sign-in page open for deletion verification', () => {
+    const markup = renderInRouter(createElement(ParentLogin), {
+      pathname: '/login',
+      state: {
+        forceReauthenticationForDeletion: true,
+        from: { pathname: '/parent/settings' },
+        accountDeletionResume: { scope: 'account', reason: 'privacy_concerns', deletionConfirmed: true },
+      },
+    })
+
+    expect(markup).toContain('Sign in again to verify your identity before deleting your account.')
+    expect(markup).toContain('Your selected option and reason will be kept.')
+    expect(markup).toContain('Continue with Google')
+    expect(markup).not.toContain('Checking your ParentSOS session')
   })
 
   it('returns from Forgot Password to the validated source page when supplied', () => {

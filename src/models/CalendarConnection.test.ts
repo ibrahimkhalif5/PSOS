@@ -17,6 +17,7 @@ describe('CalendarConnection model', () => {
       email: 'parent@example.com',
       encryptedAccessToken: 'ciphertext-access',
       encryptedRefreshToken: 'ciphertext-refresh',
+      grantedScopes: ['https://www.googleapis.com/auth/calendar.events'],
       selectedCalendarIds: ['primary'],
       status: 'connected'
     });
@@ -27,6 +28,9 @@ describe('CalendarConnection model', () => {
     });
     expect(connection.toJSON()).not.toHaveProperty('encryptedAccessToken');
     expect(connection.toJSON()).not.toHaveProperty('encryptedRefreshToken');
+    expect(connection.toJSON()).toHaveProperty('grantedScopes', [
+      'https://www.googleapis.com/auth/calendar.events'
+    ]);
   });
 
   it('enforces one connection for each Google account per ParentSOS user', () => {
@@ -34,5 +38,15 @@ describe('CalendarConnection model', () => {
       { user: 1, email: 1 },
       expect.objectContaining({ unique: true })
     ]);
+  });
+
+  it('treats pre-existing connections as read-only until write consent is recorded', () => {
+    const connection = new CalendarConnectionModel({
+      user: new Types.ObjectId(),
+      email: 'parent@example.com',
+      encryptedAccessToken: 'ciphertext-access'
+    });
+
+    expect(connection.grantedScopes).toEqual([]);
   });
 });

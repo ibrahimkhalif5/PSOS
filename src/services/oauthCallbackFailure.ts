@@ -1,6 +1,7 @@
 export type OAuthCallbackStage =
   | 'token_exchange'
   | 'token_validation'
+  | 'scope_validation'
   | 'profile_lookup'
   | 'credential_persistence';
 

@@ -3393,6 +3393,784 @@
       ]
     },
     {
+      "name": "KAN-70 - Calendar Event Create and Update",
+      "item": [
+        {
+          "name": "List Calendar Connections with Write Access",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "['kan70CalendarConnectionId', 'kan70TestCalendarId', 'kan70VerifiedTestCalendarId', 'kan70EventId', 'kan70EventLink', 'kan70EventStart', 'kan70EventEnd'].forEach(function (name) { pm.collectionVariables.unset(name); });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Captures a selected Calendar connection with event write authorization', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const connections = pm.response.json().data.connections;",
+                  "  const connection = connections.find(function (item) {",
+                  "    return item.status === 'connected' && item.canWriteEvents === true && Array.isArray(item.selectedCalendarIds) && item.selectedCalendarIds.length > 0;",
+                  "  });",
+                  "  pm.expect(connection, 'Authorize Calendar event writing in the browser first').to.exist;",
+                  "  pm.collectionVariables.set('kan70CalendarConnectionId', connection.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections"
+          }
+        },
+        {
+          "name": "List Available Test Calendars",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('kan70CalendarConnectionId');",
+                  "if (!connectionId) throw new Error('Run List Calendar Connections with Write Access first.');",
+                  "pm.variables.set('kan70CalendarConnectionId', connectionId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Confirms the dedicated test calendar is editable', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const calendars = pm.response.json().data.calendars;",
+                  "  const matches = calendars.filter(function (item) { return item.summary === 'ParentSOS KAN-70 Test Calendar'; });",
+                  "  pm.expect(matches, 'Exactly one dedicated KAN-70 test calendar must be available').to.have.lengthOf(1);",
+                  "  const calendar = matches[0];",
+                  "  pm.expect(['writer', 'owner']).to.include(calendar.accessRole);",
+                  "  pm.collectionVariables.set('kan70TestCalendarId', calendar.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/calendars"
+          }
+        },
+        {
+          "name": "Get Selected Test Calendar",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('kan70CalendarConnectionId');",
+                  "const testCalendarId = pm.collectionVariables.get('kan70TestCalendarId');",
+                  "if (!connectionId || !testCalendarId) throw new Error('Run both KAN-70 setup requests first.');",
+                  "pm.variables.set('kan70CalendarConnectionId', connectionId);",
+                  "pm.variables.set('kan70TestCalendarId', testCalendarId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Captures an actually selected calendar', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const ids = pm.response.json().data.calendarIds;",
+                  "  pm.expect(ids).to.be.an('array').that.is.not.empty;",
+                  "  const testCalendarId = pm.collectionVariables.get('kan70TestCalendarId');",
+                  "  pm.expect(ids).to.include(testCalendarId, 'Select the dedicated test calendar before running writes');",
+                  "  pm.collectionVariables.set('kan70VerifiedTestCalendarId', testCalendarId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/selected-calendars"
+          }
+        },
+        {
+          "name": "Create Test Calendar Event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('kan70CalendarConnectionId');",
+                  "const calendarId = pm.collectionVariables.get('kan70VerifiedTestCalendarId');",
+                  "if (!connectionId || !calendarId) throw new Error('Run the KAN-70 setup requests and verify the selected test calendar first.');",
+                  "const start = new Date(Date.now() + 24 * 60 * 60 * 1000);",
+                  "start.setUTCMinutes(0, 0, 0);",
+                  "start.setUTCHours(start.getUTCHours() + 1);",
+                  "const end = new Date(start.getTime() + 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('kan70EventStart', start.toISOString());",
+                  "pm.collectionVariables.set('kan70EventEnd', end.toISOString());",
+                  "pm.collectionVariables.unset('kan70EventId');",
+                  "pm.variables.set('kan70CalendarConnectionId', connectionId);",
+                  "pm.variables.set('kan70VerifiedTestCalendarId', calendarId);",
+                  "pm.variables.set('kan70EventStart', start.toISOString());",
+                  "pm.variables.set('kan70EventEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Creates one safe test event without attendees', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const event = pm.response.json().data.event;",
+                  "  pm.expect(event.id).to.be.a('string');",
+                  "  pm.expect(event.summary).to.eql('ParentSOS KAN-70 API Test Event');",
+                  "  pm.expect(event).not.to.have.property('attendees');",
+                  "  pm.collectionVariables.set('kan70EventId', event.id);",
+                  "  if (event.htmlLink) pm.collectionVariables.set('kan70EventLink', event.htmlLink);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"calendarId\": \"{{kan70VerifiedTestCalendarId}}\",\n  \"title\": \"ParentSOS KAN-70 API Test Event\",\n  \"start\": \"{{kan70EventStart}}\",\n  \"end\": \"{{kan70EventEnd}}\",\n  \"timeZone\": \"America/Toronto\",\n  \"description\": \"Disposable KAN-70 API verification event\",\n  \"location\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/events"
+          }
+        },
+        {
+          "name": "Update Test Calendar Event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('kan70CalendarConnectionId');",
+                  "const calendarId = pm.collectionVariables.get('kan70VerifiedTestCalendarId');",
+                  "const eventId = pm.collectionVariables.get('kan70EventId');",
+                  "if (!connectionId || !calendarId || !eventId) throw new Error('Run Create Test Calendar Event successfully first.');",
+                  "pm.variables.set('kan70CalendarConnectionId', connectionId);",
+                  "pm.variables.set('kan70VerifiedTestCalendarId', calendarId);",
+                  "pm.variables.set('kan70EventId', eventId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updates only the requested event fields', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const event = pm.response.json().data.event;",
+                  "  pm.expect(event.id).to.eql(pm.collectionVariables.get('kan70EventId'));",
+                  "  pm.expect(event.summary).to.eql('ParentSOS KAN-70 API Test Event - Updated');",
+                  "  pm.expect(event).not.to.have.property('attendees');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"calendarId\": \"{{kan70VerifiedTestCalendarId}}\",\n  \"title\": \"ParentSOS KAN-70 API Test Event - Updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/events/{{kan70EventId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-71 - Calendar Event Deletion",
+      "item": [
+        {
+          "name": "Delete KAN-70 Test Event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const connectionId = pm.collectionVariables.get('kan70CalendarConnectionId');",
+                  "const calendarId = pm.collectionVariables.get('kan70VerifiedTestCalendarId');",
+                  "const eventId = pm.collectionVariables.get('kan70EventId');",
+                  "if (!connectionId || !calendarId || !eventId) throw new Error('Run the KAN-70 setup, create, and update requests first; deletion is limited to the captured test event.');",
+                  "pm.variables.set('kan70CalendarConnectionId', connectionId);",
+                  "pm.variables.set('kan70VerifiedTestCalendarId', calendarId);",
+                  "pm.variables.set('kan70EventId', eventId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deletes the one captured KAN-70 test event without a response body', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "  pm.expect(pm.response.text()).to.eql('');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/events/{{kan70EventId}}?calendarId={{kan70VerifiedTestCalendarId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-72 - Immediate Account Deletion Test Sequence",
+      "description": "Destructive: run only against a local isolated test database and a disposable synthetic account. Set the private environment confirmation variables, and pause at the two email-verification and one password-reset token steps to supply tokens from the test inbox or local development tooling.",
+      "item": [
+        {
+          "name": "1. Register Disposable Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kan72DisposableAccountConfirmed') !== 'true') throw new Error('Confirm this is a disposable synthetic account in the private environment.');",
+                  "if (!pm.environment.get('kan72TestEmail') || !pm.environment.get('kan72TestPassword')) throw new Error('Set kan72TestEmail and kan72TestPassword in the private environment.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "const id = pm.response.json().data.user.id;",
+                  "pm.expect(pm.response.json().data.user.emailVerified).to.eql(false);",
+                  "pm.collectionVariables.set('kan72OriginalUserId', id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"KAN-72 Test\",\n  \"email\": \"{{kan72TestEmail}}\",\n  \"password\": \"{{kan72TestPassword}}\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "2. Verify First Registration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('kan72VerificationToken')) throw new Error('Set kan72VerificationToken from the disposable test inbox or local verification-token tooling.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().data.emailVerified).to.eql(true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{kan72VerificationToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/verify-email"
+          }
+        },
+        {
+          "name": "3. Log In Before Deletion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().data.user.id).to.eql(pm.collectionVariables.get('kan72OriginalUserId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Origin", "value": "{{frontendOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{kan72TestEmail}}\",\n  \"password\": \"{{kan72TestPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "4. Create Disposable Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "pm.collectionVariables.set('kan72OldHouseholdId', pm.response.json().data.household.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"KAN-72 disposable household\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/households"
+          }
+        },
+        {
+          "name": "5. Create Disposable Family Member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "pm.collectionVariables.set('kan72OldFamilyMemberId', pm.response.json().data.familyMember.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"KAN-72 disposable member\",\n  \"relationship\": \"child\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        },
+        {
+          "name": "6. Create Old Password-Reset Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(202);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{kan72TestEmail}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/forgot-password"
+          }
+        },
+        {
+          "name": "7. Delete Disposable Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kan72DisposableAccountConfirmed') !== 'true' || pm.environment.get('kan72DeletionConfirmed') !== 'true') throw new Error('Deletion is destructive. Confirm an isolated local database and disposable account in the private environment.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const data = pm.response.json().data;",
+                  "pm.expect(data.deletionCompleted).to.eql(true);",
+                  "pm.expect(data.alreadyDeleted).to.eql(false);",
+                  "pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Expires=');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Origin", "value": "{{frontendOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmDeletion\": true,\n  \"scope\": \"account\",\n  \"reason\": \"not_using_service\",\n  \"currentPassword\": \"{{kan72TestPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/account-deletion"
+          }
+        },
+        {
+          "name": "8. Confirm Old Session Is Invalid",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(401);",
+                  "pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "9. Reject Login With Deleted Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(401);",
+                  "pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Origin", "value": "{{frontendOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{kan72TestEmail}}\",\n  \"password\": \"{{kan72TestPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "10. Reject Old Password-Reset Token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('kan72OldResetToken')) throw new Error('Set kan72OldResetToken from the disposable account reset email.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(400);",
+                  "pm.expect(pm.response.json().error.code).to.eql('INVALID_PASSWORD_RESET_TOKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{kan72OldResetToken}}\",\n  \"newPassword\": \"{{kan72TestPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/reset-password"
+          }
+        },
+        {
+          "name": "11. Register Again With Same Credentials",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kan72DisposableAccountConfirmed') !== 'true') throw new Error('Confirm the same disposable synthetic test account before re-registration.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "const id = pm.response.json().data.user.id;",
+                  "pm.expect(id).not.to.eql(pm.collectionVariables.get('kan72OriginalUserId'));",
+                  "pm.collectionVariables.set('kan72ReplacementUserId', id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"KAN-72 Test Re-registered\",\n  \"email\": \"{{kan72TestEmail}}\",\n  \"password\": \"{{kan72TestPassword}}\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "12. Verify Re-registered Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('kan72VerificationToken')) throw new Error('Replace kan72VerificationToken with the new registration verification token.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{kan72VerificationToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/verify-email"
+          }
+        },
+        {
+          "name": "13. Log In As New Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().data.user.id).to.eql(pm.collectionVariables.get('kan72ReplacementUserId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Origin", "value": "{{frontendOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{kan72TestEmail}}\",\n  \"password\": \"{{kan72TestPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "14. Confirm Household Data Is Fresh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(404);",
+                  "pm.expect(pm.response.json().error.code).to.eql('HOUSEHOLD_NOT_FOUND');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/households/me"
+          }
+        },
+        {
+          "name": "15. Create Fresh Household",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "const id = pm.response.json().data.household.id;",
+                  "pm.expect(id).not.to.eql(pm.collectionVariables.get('kan72OldHouseholdId'));",
+                  "pm.collectionVariables.set('kan72NewHouseholdId', id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"KAN-72 fresh household\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/households"
+          }
+        },
+        {
+          "name": "16. Confirm Old Family Members Are Not Inherited",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().data.familyMembers).to.eql([]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/family-members"
+          }
+        }
+      ]
+    },
+    {
       "name": "Summary Preferences",
       "item": [
         {

@@ -7,11 +7,17 @@ import {
 import { saveCalendarAuthorization } from './calendarConnections.js';
 import { OAuthCallbackFailure } from './oauthCallbackFailure.js';
 
-export const calendarListReadonlyScope =
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
-export const calendarEventsReadonlyScope =
-  'https://www.googleapis.com/auth/calendar.events.readonly';
-export const userEmailScope = 'https://www.googleapis.com/auth/userinfo.email';
+import {
+  calendarEventsWriteScope,
+  calendarReadScopes
+} from './calendarScopes.js';
+
+export {
+  calendarEventsReadonlyScope,
+  calendarListReadonlyScope,
+  calendarEventsWriteScope,
+  userEmailScope
+} from './calendarScopes.js';
 
 function createOAuthClient() {
   const configuration = getCalendarOAuthConfiguration();
@@ -27,18 +33,25 @@ export function createCalendarAuthorizationUrl(state: string): string {
     access_type: 'offline',
     include_granted_scopes: true,
     prompt: 'consent select_account',
-    scope: [
-      calendarListReadonlyScope,
-      calendarEventsReadonlyScope,
-      userEmailScope
-    ],
+    scope: calendarReadScopes,
+    state
+  });
+}
+
+export function createCalendarWriteAuthorizationUrl(state: string): string {
+  return createOAuthClient().generateAuthUrl({
+    access_type: 'offline',
+    include_granted_scopes: true,
+    prompt: 'consent',
+    scope: [calendarEventsWriteScope],
     state
   });
 }
 
 export async function completeCalendarAuthorization(
   userId: string,
-  code: string
+  code: string,
+  options: { expectedConnectionId?: string } = {}
 ) {
   const oauthClient = createOAuthClient();
   let tokens: Credentials;
@@ -58,17 +71,16 @@ export async function completeCalendarAuthorization(
     );
   }
 
-  const grantedScopes = tokens.scope?.split(/\s+/) ?? [];
-  if (
-    ![
-      calendarListReadonlyScope,
-      calendarEventsReadonlyScope,
-      userEmailScope
-    ].every((scope) => grantedScopes.includes(scope))
-  ) {
+  const grantedScopes = tokens.scope?.split(/\s+/).filter(Boolean) ?? [];
+  const requiredScopes = options.expectedConnectionId
+    ? [...calendarReadScopes, calendarEventsWriteScope]
+    : calendarReadScopes;
+  if (!requiredScopes.every((scope) => grantedScopes.includes(scope))) {
     throw new OAuthCallbackFailure(
-      'token_validation',
-      'Google did not grant the required Calendar read scopes.'
+      'scope_validation',
+      options.expectedConnectionId
+        ? 'Google did not grant the Calendar event write scope.'
+        : 'Google did not grant the required Calendar read scopes.'
     );
   }
 
@@ -92,7 +104,12 @@ export async function completeCalendarAuthorization(
   }
 
   try {
-    return await saveCalendarAuthorization(userId, email, tokens);
+    return await saveCalendarAuthorization(
+      userId,
+      email,
+      { ...tokens, scope: grantedScopes.join(' ') },
+      options
+    );
   } catch (error) {
     if (error instanceof CalendarOAuthConfigurationError) throw error;
     throw new OAuthCallbackFailure('credential_persistence');

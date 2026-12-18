@@ -12,7 +12,10 @@ const {
   requestVerificationEmailMock,
   sendVerificationEmailMock,
   requestPasswordResetMock,
-  completePasswordResetMock
+  completePasswordResetMock,
+  requestAccountDeletionMock,
+  resolveHouseholdAccessMock,
+  createHouseholdMock
 } = vi.hoisted(() => ({
   registerUserMock: vi.fn(),
   authenticateUserMock: vi.fn(),
@@ -24,7 +27,10 @@ const {
   requestVerificationEmailMock: vi.fn(),
   sendVerificationEmailMock: vi.fn(),
   requestPasswordResetMock: vi.fn(),
-  completePasswordResetMock: vi.fn()
+  completePasswordResetMock: vi.fn(),
+  requestAccountDeletionMock: vi.fn(),
+  resolveHouseholdAccessMock: vi.fn(),
+  createHouseholdMock: vi.fn()
 }));
 
 vi.mock('../services/registerUser.js', () => ({
@@ -62,9 +68,26 @@ vi.mock('../services/passwordReset.js', () => ({
   completePasswordReset: completePasswordResetMock
 }));
 
+vi.mock('../services/accountDeletion.js', () => ({
+  requestAccountDeletion: requestAccountDeletionMock
+}));
+
+vi.mock('../services/householdAccess.js', () => ({
+  resolveHouseholdAccess: resolveHouseholdAccessMock
+}));
+
+vi.mock('../services/households.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../services/households.js')>();
+  return { ...actual, createHousehold: createHouseholdMock };
+});
+
 import { app } from '../app.js';
 import { logger } from '../lib/logger.js';
-import { passwordResetRateLimiter } from '../lib/passwordResetRateLimit.js';
+import {
+  accountDeletionRateLimiter,
+  passwordResetRateLimiter
+} from '../lib/passwordResetRateLimit.js';
 
 function registrationBody() {
   return {
@@ -90,12 +113,17 @@ beforeEach(() => {
   sendVerificationEmailMock.mockReset();
   requestPasswordResetMock.mockReset();
   completePasswordResetMock.mockReset();
+  requestAccountDeletionMock.mockReset();
+  resolveHouseholdAccessMock.mockReset();
+  createHouseholdMock.mockReset();
   passwordResetRateLimiter.clear();
+  accountDeletionRateLimiter.clear();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   passwordResetRateLimiter.clear();
+  accountDeletionRateLimiter.clear();
 });
 
 describe('POST /api/auth/google', () => {
@@ -841,6 +869,252 @@ describe('POST /api/auth/register', () => {
       }
     });
     expect(registerUserMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('/api/auth/account-deletion', () => {
+  const user = {
+    id: '65f1a4b2c3d4e5f678901234',
+    firstName: 'Maya',
+    lastName: 'Chen',
+    email: 'maya.chen@example.com',
+    emailVerified: true
+  };
+  const body = {
+    confirmDeletion: true,
+    scope: 'account',
+    reason: 'privacy_concerns',
+    currentPassword: 'P@ssw0rd-Example'
+  };
+
+  async function signedInClient() {
+    authenticateUserMock.mockResolvedValue({ status: 'authenticated', user });
+    const client = request.agent(app);
+    const login = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: user.email, password: body.currentPassword });
+    expect(login.status).toBe(200);
+    return client;
+  }
+
+  it('deletes the account, clears the session, and reports completed deletion', async () => {
+    requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+    const client = await signedInClient();
+
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      data: {
+        deletionCompleted: true,
+        alreadyDeleted: false
+      }
+    });
+    expect(String(response.headers['set-cookie'])).toContain('Expires=');
+    expect((await client.get('/api/auth/me')).status).toBe(401);
+    expect(requestAccountDeletionMock).toHaveBeenCalledWith(
+      user.id,
+      body,
+      expect.any(Number)
+    );
+  });
+
+  it('records recent authentication for Google-only deletion requests', async () => {
+    authenticateWithGoogleMock.mockResolvedValue({
+      status: 'authenticated',
+      user,
+      isNewUser: false
+    });
+    requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+    const client = request.agent(app);
+    const login = await client
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send({
+        credential: 'synthetic-google-id-token',
+        ageConfirmed: true,
+        acceptTermsOfService: true,
+        acceptPrivacyPolicy: true
+      });
+    expect(login.status).toBe(200);
+
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send({
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'privacy_concerns'
+      });
+
+    expect(response.status).toBe(200);
+    expect(requestAccountDeletionMock).toHaveBeenCalledWith(
+      user.id,
+      {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'privacy_concerns'
+      },
+      expect.any(Number)
+    );
+  });
+
+  it('requires authentication and explicit valid confirmation', async () => {
+    const unauthenticated = await request(app)
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+    expect(unauthenticated.status).toBe(401);
+
+    const client = await signedInClient();
+    const missingConfirmation = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send({ ...body, confirmDeletion: false });
+    expect(missingConfirmation.status).toBe(400);
+    expect(missingConfirmation.body.error.details.confirmDeletion).toBeDefined();
+    expect(requestAccountDeletionMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a repeated request from a stale session as already deleted', async () => {
+    requestAccountDeletionMock.mockResolvedValue({ status: 'already-deleted' });
+    const client = await signedInClient();
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      data: {
+        deletionCompleted: true,
+        alreadyDeleted: true
+      }
+    });
+    expect((await client.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it.each([
+    ['reauthentication-required', 403, 'RECENT_AUTHENTICATION_REQUIRED'],
+    ['invalid-credentials', 401, 'INVALID_CREDENTIALS'],
+    ['household-owner-required', 403, 'HOUSEHOLD_OWNER_REQUIRED'],
+    ['coparent-account', 403, 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED'],
+    ['shared-household', 409, 'SHARED_HOUSEHOLD_DELETION_BLOCKED']
+  ])('maps %s to a safe client error', async (status, httpStatus, code) => {
+    requestAccountDeletionMock.mockResolvedValue({ status });
+    const client = await signedInClient();
+
+    const response = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+
+    expect(response.status).toBe(httpStatus);
+    expect(response.body.error.code).toBe(code);
+  });
+
+  it('allows registration, deletion, old-session denial, and same-email re-registration', async () => {
+    const originalUser = { ...user, id: '65f1a4b2c3d4e5f678901234' };
+    const replacementUser = { ...user, id: '65f1a4b2c3d4e5f678901236' };
+    registerUserMock
+      .mockResolvedValueOnce({
+        status: 'created',
+        id: originalUser.id,
+        email: originalUser.email
+      })
+      .mockResolvedValueOnce({
+        status: 'created',
+        id: replacementUser.id,
+        email: replacementUser.email
+      });
+    createEmailVerificationChallengeMock
+      .mockResolvedValueOnce({ rawToken: 'synthetic-first-verification-token' })
+      .mockResolvedValueOnce({ rawToken: 'synthetic-second-verification-token' });
+    verifyEmailTokenMock.mockResolvedValue({ status: 'verified' });
+    authenticateUserMock
+      .mockResolvedValueOnce({ status: 'authenticated', user: originalUser })
+      .mockResolvedValueOnce({ status: 'invalid-credentials' })
+      .mockResolvedValueOnce({ status: 'authenticated', user: replacementUser });
+    requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+    const client = request.agent(app);
+
+    const firstRegistration = await client
+      .post('/api/auth/register')
+      .send(registrationBody());
+    expect(firstRegistration.status).toBe(201);
+    expect(firstRegistration.body.data.user.id).toBe(originalUser.id);
+    await client
+      .post('/api/auth/verify-email')
+      .send({ token: 'synthetic-first-verification-token' });
+    const firstLogin = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: originalUser.email, password: registrationBody().password });
+    expect(firstLogin.status).toBe(200);
+
+    const deletion = await client
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+    expect(deletion.status).toBe(200);
+    expect(deletion.body.data.deletionCompleted).toBe(true);
+    expect((await client.get('/api/auth/me')).status).toBe(401);
+
+    const oldCredentials = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: originalUser.email, password: registrationBody().password });
+    expect(oldCredentials.status).toBe(401);
+    expect(oldCredentials.body.error.code).toBe('INVALID_CREDENTIALS');
+
+    const secondRegistration = await client
+      .post('/api/auth/register')
+      .send(registrationBody());
+    expect(secondRegistration.status).toBe(201);
+    expect(secondRegistration.body.data.user.id).toBe(replacementUser.id);
+    expect(secondRegistration.body.data.user.id).not.toBe(originalUser.id);
+    await client
+      .post('/api/auth/verify-email')
+      .send({ token: 'synthetic-second-verification-token' });
+    const secondLogin = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: replacementUser.email, password: registrationBody().password });
+    expect(secondLogin.status).toBe(200);
+
+    resolveHouseholdAccessMock.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      role: 'owner',
+      household: { id: '65f1a4b2c3d4e5f678901237' }
+    });
+    expect((await client.get('/api/households/me')).status).toBe(404);
+    createHouseholdMock.mockResolvedValue({
+      status: 'created',
+      household: { id: '65f1a4b2c3d4e5f678901237' }
+    });
+    const newHousehold = await client
+      .post('/api/households')
+      .set('Origin', 'http://localhost:3000')
+      .send({});
+    expect(newHousehold.status).toBe(201);
+    expect((await client.get('/api/households/me')).status).toBe(200);
+    expect(registerUserMock).toHaveBeenCalledTimes(2);
+    expect(registerUserMock.mock.calls[0][0]).toMatchObject({
+      email: originalUser.email,
+      password: registrationBody().password
+    });
+    expect(registerUserMock.mock.calls[1][0]).toMatchObject({
+      email: originalUser.email,
+      password: registrationBody().password
+    });
+  });
+
+  it('removes the obsolete status endpoint', async () => {
+    const response = await request(app).get('/api/auth/account-deletion');
+    expect(response.status).toBe(404);
   });
 });
 

@@ -8,6 +8,7 @@ export interface CalendarConnection {
   encryptedAccessToken: string;
   encryptedRefreshToken?: string;
   accessTokenExpiresAt: Date | null;
+  grantedScopes: string[];
   selectedCalendarIds: string[];
   status: CalendarConnectionStatus;
   createdAt: Date;
@@ -47,6 +48,10 @@ export const calendarConnectionSchema = new Schema<CalendarConnection>(
     accessTokenExpiresAt: {
       type: Date,
       default: null
+    },
+    grantedScopes: {
+      type: [String],
+      default: []
     },
     selectedCalendarIds: {
       type: [String],

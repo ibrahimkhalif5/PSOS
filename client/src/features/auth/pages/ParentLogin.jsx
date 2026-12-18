@@ -2,10 +2,21 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { ParentAuthCard } from '../components/ParentAuthCard'
-import { GoogleSignInButton } from '../components/GoogleSignInButton'
+import { GoogleSignInButton, GoogleSignInTrigger } from '../components/GoogleSignInButton'
+import { GoogleSignInConsentDialog } from '../components/GoogleSignInConsentDialog'
 import { getAuthenticatedAccount, loginAccount, resendVerificationEmail, signInWithGoogle } from '../services/parentAuthService'
 import { getLoginFieldErrors } from '../services/authFormValidation'
-import { getParentReturnPath } from '../services/authNavigation'
+import { getParentReturnPath, getPostLoginNavigation } from '../services/authNavigation'
+import {
+  getAccountDeletionResumeState,
+  recordRecentAuthentication,
+} from '../../parent/services/accountDeletionReauthentication'
+import {
+  authenticateGoogleCredential,
+  clearRememberedGoogleSignInConsent,
+  hasRememberedGoogleSignInConsent,
+  rememberGoogleSignInConsent,
+} from '../services/googleSignInConsent'
 import { getReturnNavigationState } from '../../../services/navigationContext'
 import { Loading } from '../../../components/common/Loading'
 import { showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
@@ -14,7 +25,8 @@ export default function ParentLogin() {
   const navigate = useNavigate()
   const location = useLocation()
   const sessionExpired = location.state?.sessionExpired
-  const skipSessionCheck = location.state?.parentSessionCheckedUnauthenticated === true
+  const reauthenticateForDeletion = location.state?.forceReauthenticationForDeletion === true
+  const skipSessionCheck = location.state?.parentSessionCheckedUnauthenticated === true || reauthenticateForDeletion
   const [sessionStatus, setSessionStatus] = useState(skipSessionCheck ? 'unauthenticated' : 'checking')
   const [sessionError, setSessionError] = useState('')
   const [sessionAttempt, setSessionAttempt] = useState(0)
@@ -27,8 +39,20 @@ export default function ParentLogin() {
   const [verificationNotice, setVerificationNotice] = useState('')
   const [resendBusy, setResendBusy] = useState(false)
   const [googleBusy, setGoogleBusy] = useState(false)
+  const [googleConsentComplete, setGoogleConsentComplete] = useState(hasRememberedGoogleSignInConsent)
+  const [googleConsentOpen, setGoogleConsentOpen] = useState(false)
+  const [googleConsentNotice, setGoogleConsentNotice] = useState('')
   const [loginAttempted, setLoginAttempted] = useState(false)
   const loginFieldErrors = loginAttempted ? getLoginFieldErrors(email, password) : {}
+
+  function navigateAfterSuccessfulSignIn(authenticatedAt) {
+    const resumeAccountDeletion = getAccountDeletionResumeState(location.state?.accountDeletionResume)
+    const navigation = getPostLoginNavigation(location.state?.from, resumeAccountDeletion, authenticatedAt)
+    navigate(navigation.to, {
+      replace: navigation.replace,
+      ...(navigation.state ? { state: navigation.state } : {}),
+    })
+  }
 
   useEffect(() => {
     if (skipSessionCheck) return undefined
@@ -80,9 +104,10 @@ export default function ParentLogin() {
     const toastId = showLoading('Signing in…', 'Checking your ParentSOS account.')
     try {
       await loginAccount({ email: email.trim(), password })
+      const authenticatedAt = Date.now()
+      recordRecentAuthentication(authenticatedAt)
       updateToast(toastId, 'success', 'Login Successful', 'Welcome back to ParentSOS.')
-      const returnTo = getParentReturnPath(location.state?.from)
-      navigate(returnTo, { replace: true })
+      navigateAfterSuccessfulSignIn(authenticatedAt)
     } catch (requestError) {
       const details = requestError.details ? Object.values(requestError.details).join(' ') : ''
       if (requestError.code === 'EMAIL_NOT_VERIFIED') {
@@ -124,22 +149,41 @@ export default function ParentLogin() {
     }
   }
 
-  async function handleGoogleCredential(credential) {
+  async function handleGoogleCredential(credential, consentAccepted = false) {
     if (googleBusy || busy) return
     setError('')
     setGoogleBusy(true)
     const toastId = showLoading('Signing in with Google…', 'Verifying your Google account with ParentSOS.')
     try {
-      await signInWithGoogle({ credential })
+      const authentication = await authenticateGoogleCredential({
+        credential,
+        consentAccepted,
+        authenticate: signInWithGoogle,
+        onConsentRecorded: rememberGoogleSignInConsent,
+      })
+      if (authentication.status === 'cancelled') return
+      const authenticatedAt = Date.now()
+      recordRecentAuthentication(authenticatedAt)
+      if (consentAccepted) setGoogleConsentComplete(true)
+      setGoogleConsentOpen(false)
+      setGoogleConsentNotice('')
       updateToast(toastId, 'success', 'Google Sign-In Successful', 'Welcome to ParentSOS.')
-      navigate(getParentReturnPath(location.state?.from), { replace: true })
+      navigateAfterSuccessfulSignIn(authenticatedAt)
     } catch (requestError) {
-      const message = requestError.code === 'GOOGLE_REGISTRATION_CONSENT_REQUIRED'
-        ? 'New ParentSOS accounts must complete age and policy consent during registration.'
-        : requestError.code === 'GOOGLE_ACCOUNT_CONFLICT'
+      if (!consentAccepted && requestError.code === 'GOOGLE_REGISTRATION_CONSENT_REQUIRED') {
+        clearRememberedGoogleSignInConsent()
+        setGoogleConsentComplete(false)
+        setGoogleConsentNotice('This Google account needs consent before it can be registered. Review both items, then continue with Google again.')
+        setGoogleConsentOpen(true)
+        updateToast(toastId, 'warning', 'Consent Required', 'Review the age and policy confirmations to continue.')
+        return
+      }
+
+      const message = requestError.code === 'GOOGLE_ACCOUNT_CONFLICT'
           ? 'This email is already associated with another ParentSOS account. Sign in using that account; account linking is not available.'
           : requestError.message
       setError(message)
+      setGoogleConsentOpen(false)
       updateToast(toastId, 'error', 'Google Sign-In Failed', message)
     } finally {
       setGoogleBusy(false)
@@ -156,13 +200,24 @@ export default function ParentLogin() {
           <Link className="text-button" to="/forgot-password" state={{ email, ...getReturnNavigationState(location) }}>Forgot password?</Link>
         </div>
         {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
+        {reauthenticateForDeletion && <p className="parent-form-message is-success" role="status">Sign in again to verify your identity before deleting your account. Your selected option and reason will be kept.</p>}
         {verificationNotice && <p className="parent-form-message is-success" role="status">{verificationNotice}</p>}
         {verificationRequired && <button className="text-button" type="button" onClick={resendVerification} disabled={resendBusy || !email.trim()}>{resendBusy ? 'Sending…' : 'Resend verification email'}</button>}
         {verificationRequired && <Link className="text-button" to={`/verify-email?email=${encodeURIComponent(email.trim())}`} state={{ from: location.state?.from }}>Continue to email verification</Link>}
         <button className="button parent-submit" type="submit" disabled={busy || googleBusy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={16} /></button>
       </form>
       <div className="parent-auth-divider"><span>OR</span></div>
-      <GoogleSignInButton onCredential={handleGoogleCredential} disabled={googleBusy || busy} onError={setError} />
+      {googleConsentComplete
+        ? <GoogleSignInButton onCredential={handleGoogleCredential} disabled={googleBusy || busy} onError={setError} />
+        : <GoogleSignInTrigger onClick={() => { setGoogleConsentNotice(''); setGoogleConsentOpen(true) }} disabled={googleBusy || busy} />}
+      {googleConsentOpen && <GoogleSignInConsentDialog
+        open={googleConsentOpen}
+        onOpenChange={(open) => { setGoogleConsentOpen(open); if (!open) setGoogleConsentNotice('') }}
+        onCredential={(credential) => handleGoogleCredential(credential, true)}
+        onError={(message) => { setError(message); setGoogleConsentOpen(false) }}
+        busy={googleBusy || busy}
+        notice={googleConsentNotice}
+      />}
       {googleBusy && <p className="parent-form-message" role="status">Signing in with Google…</p>}
       <p className="parent-auth-switch">New to ParentSOS? <Link to="/register" state={{ from: location.state?.from }}>Create an account</Link></p>
       <p className="parent-api-note">Sign-in uses your secure ParentSOS session. If you have not verified your email, check your inbox or request a new verification email.</p>

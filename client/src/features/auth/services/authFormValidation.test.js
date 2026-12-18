@@ -67,6 +67,18 @@ describe('authentication form validation', () => {
     expect(getRegistrationFieldErrors({ ...validRegistration, acceptPrivacyPolicy: false })).toHaveProperty('acceptPrivacyPolicy')
   })
 
+  it('validates account details before collecting consent in the confirmation dialog', () => {
+    const accountDetails = {
+      firstName: validRegistration.firstName,
+      lastName: validRegistration.lastName,
+      email: validRegistration.email,
+      password: validRegistration.password,
+      confirmPassword: validRegistration.confirmPassword,
+    }
+    expect(getRegistrationFieldErrors(accountDetails, { requireConsent: false })).toEqual({})
+    expect(getRegistrationFieldErrors(accountDetails)).toHaveProperty('ageConfirmed')
+  })
+
   it('validates names, email, password length, and confirmation', () => {
     const errors = getRegistrationFieldErrors({
       ...validRegistration,

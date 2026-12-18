@@ -8,7 +8,7 @@ const aboutSections = [
   },
   {
     heading: 'What it does',
-    content: 'Today, ParentSOS lets you manage household members, optionally connect Gmail and Google Calendar, select calendars, and view upcoming calendar events. Calendar access is read-only. Automatic email understanding, deadline detection and scheduled family summaries are not active yet.',
+    content: 'Today, ParentSOS lets you manage household members, optionally connect Gmail and Google Calendar, select calendars, and view upcoming events. Calendar reading is separate from optional event-write access; timed events change only after you authorize Google and confirm the action. Automatic email understanding, deadline detection and scheduled family summaries are not active yet.',
   },
   {
     heading: 'Made in Canada',

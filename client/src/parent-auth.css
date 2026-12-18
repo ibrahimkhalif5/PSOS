@@ -137,12 +137,53 @@
 .parent-auth-page-login .parent-submit { min-height: 48px; border-radius: 9px; }
 .parent-auth-page-login .parent-auth-switch { margin-top: 17px; }
 .parent-auth-page-login .parent-api-note { margin-top: 13px; }
+.account-consent-dialog { max-height: min(90dvh, 620px); overflow-y: auto; overscroll-behavior: contain; }
+.account-consent-dialog .ps-confirm-description { margin-top: 10px; }
+.account-consent-options { display: grid; gap: 12px; margin-top: 18px; }
+.account-consent-option { align-items: flex-start!important; line-height: 1.55; }
+.account-consent-option input { width: 16px; height: 16px; flex: none; margin: 2px 0 0; accent-color: var(--teal); }
+.account-consent-option > span { min-width: 0; flex: 1; }
+.account-consent-option a { color: #317784; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+.account-consent-option a:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.account-consent-notice { margin-top: 12px; }
+.account-consent-provider { margin-top: 22px; }
+.account-consent-provider .google-sign-in-wrap,.account-consent-provider .google-sign-in-fallback { min-height: 46px; height: 46px; }
+.account-consent-provider:not(.is-enabled) .parent-social-google { cursor: not-allowed; opacity: .58; }
+.account-consent-actions { margin-top: 19px; }
+.account-consent-actions .ps-confirm-button { min-width: 104px; }
+.account-consent-submit { margin-top: 20px; }
+
+.invitation-review-page .parent-auth-card { width: min(100%, 560px); }
+.invitation-review-summary { margin-top: 17px; padding: 14px; border: 1px solid #e6ebe7; border-radius: 11px; background: #f8faf8; }
+.invitation-review-summary h2 { margin: 0 0 10px; color: #3e4842; font-size: 15px; }
+.invitation-review-summary dl { display: grid; gap: 8px; margin: 0; }
+.invitation-review-summary dl > div { display: grid; grid-template-columns: minmax(110px, .7fr) minmax(0, 1fr); gap: 10px; }
+.invitation-review-summary dt { color: #727a74; font-size: 11px; }
+.invitation-review-summary dd { margin: 0; color: #3f4943; font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
+.invitation-preview-limitation { margin: 12px 0 0; color: #737b75; font-size: 10px; line-height: 1.55; }
+.invitation-access-dialog { max-height: min(90vh, 560px); overflow-y: auto; }
+.invitation-dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; }
+.invitation-access-primary-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
+.invitation-access-primary-actions .ps-confirm-button { min-width: 112px; text-decoration: none; }
+.invitation-dialog-actions > .ps-confirm-button { min-width: 96px; }
+.invitation-access-cancel .ps-confirm-button { min-height: 36px; padding: 0 16px; font-size: 11px; }
+.invitation-access-actions-inline { display: flex; justify-content: center; margin-top: 16px; }
+.invitation-review-actions { margin-top: 16px; }
+.invitation-retry { margin-top: 12px; }
 
 @media (max-width: 520px) {
   .parent-auth-page-login { place-items: center; padding: 16px 12px; }
   .parent-auth-page-login .parent-auth-card { padding: 24px 20px 22px; }
   .parent-auth-page-login .parent-auth-header { margin-bottom: 20px; }
   .parent-registration-social-stack { gap: 9px; }
+  .account-consent-dialog { max-height: min(90dvh, 620px); padding: 23px 20px 19px; }
+  .account-consent-provider { margin-top: 20px; }
+  .account-consent-actions { margin-top: 17px; }
+  .invitation-review-summary { padding: 11px; }
+  .invitation-dialog-actions { align-items: stretch; flex-direction: column-reverse; gap: 10px; margin-top: 20px; }
+  .invitation-access-primary-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .invitation-access-primary-actions .ps-confirm-button { width: 100%; }
+  .invitation-dialog-actions > .ps-confirm-button { align-self: center; }
 }
 
 .parent-auth-page-register { display: grid; min-height: 100vh; min-height: 100svh; place-items: center; padding: 12px; background-color: #394740; background-image: linear-gradient(rgba(25, 34, 30, .34), rgba(25, 34, 30, .34)), url('/assets/parentsos-family-1.png'); background-position: center; background-repeat: no-repeat; background-size: cover; }

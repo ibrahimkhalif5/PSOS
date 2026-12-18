@@ -2,11 +2,50 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const defaultMongoDbUri = 'mongodb://127.0.0.1:27017/parentsos_dev';
+
+export function getMongoDBUri(
+  environment: NodeJS.ProcessEnv = process.env,
+  nodeEnvironment = environment.NODE_ENV ?? 'development'
+): string {
+  const uri = environment.MONGODB_URI?.trim();
+  if (!uri) {
+    if (nodeEnvironment === 'production') {
+      throw new Error('MONGODB_URI must be configured in production.');
+    }
+    return defaultMongoDbUri;
+  }
+
+  if (nodeEnvironment === 'production') {
+    let mongoUrl: URL;
+    try {
+      mongoUrl = new URL(uri);
+    } catch {
+      throw new Error('MONGODB_URI must be a valid MongoDB connection URL.');
+    }
+
+    const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(
+      mongoUrl.hostname
+    );
+    if (
+      !['mongodb:', 'mongodb+srv:'].includes(mongoUrl.protocol) ||
+      localHost
+    ) {
+      throw new Error(
+        'MONGODB_URI must use a non-local MongoDB host in production.'
+      );
+    }
+  }
+
+  return uri;
+}
+
+const nodeEnvironment = process.env.NODE_ENV ?? 'development';
+
 export const config = {
   PORT: Number(process.env.PORT ?? 4000),
-  NODE_ENV: process.env.NODE_ENV ?? 'development',
-  MONGODB_URI:
-    process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017/parentsos_dev'
+  NODE_ENV: nodeEnvironment,
+  MONGODB_URI: getMongoDBUri(process.env, nodeEnvironment)
 };
 
 export const isProduction = config.NODE_ENV === 'production';
@@ -342,26 +381,7 @@ export function getPasswordResetEmailConfiguration(
     );
   }
 
-  if (
-    frontendUrl.pathname !== '/reset-password' ||
-    (nodeEnvironment === 'production' &&
-      frontendUrl.origin !== getAuthorizedFrontendOrigin(environment, nodeEnvironment))
-  ) {
-    throw new Error(
-      'FRONTEND_PASSWORD_RESET_URL must use the /reset-password page on the configured frontend origin.'
-    );
-  }
-
   return { apiKey, from, frontendPasswordResetUrl };
-}
-
-export function validatePasswordResetEmailConfiguration(
-  environment: NodeJS.ProcessEnv = process.env,
-  nodeEnvironment = environment.NODE_ENV ?? config.NODE_ENV
-): void {
-  if (nodeEnvironment === 'production') {
-    getPasswordResetEmailConfiguration(environment, nodeEnvironment);
-  }
 }
 
 export function getPasswordResetTokenLifetimeMs(

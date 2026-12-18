@@ -156,6 +156,10 @@ describe('User model', () => {
     expect(JSON.stringify(user)).not.toContain('synthetic-password-hash');
   });
 
+  it('does not retain deletion requests on the user record', () => {
+    expect(userSchema.path('accountDeletionRequest')).toBeUndefined();
+  });
+
   it('keeps new accounts unverified unless a verification timestamp is supplied', () => {
     const unverifiedUser = new UserModel({
       ...validEmailUser,

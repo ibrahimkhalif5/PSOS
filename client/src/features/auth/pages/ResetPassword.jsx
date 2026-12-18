@@ -22,7 +22,7 @@ export default function ResetPassword() {
     event.preventDefault()
     setError('')
     if (!isValidPasswordResetToken(token)) {
-      setError('This password reset link is missing a valid token. Request a new link and try again.')
+      setError('This password reset link is incomplete. Request a new reset email and try again.')
       return
     }
     if (Array.from(password).length < 8 || Array.from(password).length > 32) {

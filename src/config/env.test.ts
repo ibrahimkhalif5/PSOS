@@ -6,10 +6,35 @@ import {
   getResendFromAddress,
   getHouseholdInvitationEmailConfiguration,
   getAuthorizedFrontendOrigin,
+  getMongoDBUri,
   getSessionSecret,
-  validatePasswordResetEmailConfiguration,
   validateResendSenderConfiguration
 } from './env.js';
+
+describe('MongoDB environment configuration', () => {
+  it('keeps the local development default outside production', () => {
+    expect(getMongoDBUri({}, 'development')).toBe(
+      'mongodb://127.0.0.1:27017/parentsos_dev'
+    );
+  });
+
+  it('requires a remote MongoDB URI in production', () => {
+    expect(() => getMongoDBUri({}, 'production')).toThrow(
+      'MONGODB_URI must be configured in production.'
+    );
+    expect(() =>
+      getMongoDBUri(
+        { MONGODB_URI: 'mongodb://127.0.0.1:27017/parentsos_dev' },
+        'production'
+      )
+    ).toThrow('non-local MongoDB host in production');
+  });
+
+  it('accepts a configured production MongoDB URI', () => {
+    const uri = 'mongodb+srv://cluster.example.test/parentsos';
+    expect(getMongoDBUri({ MONGODB_URI: uri }, 'production')).toBe(uri);
+  });
+});
 
 describe('session environment configuration', () => {
   it('requires a high-entropy session secret', () => {
@@ -88,61 +113,6 @@ describe('session environment configuration', () => {
             'production'
           )
         ).toThrow('FRONTEND_PASSWORD_RESET_URL must be a safe HTTPS URL.');
-      });
-
-      it('fails production startup when reset-email configuration is incomplete', () => {
-        expect(() =>
-          validatePasswordResetEmailConfiguration(
-            {
-              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
-              NODE_ENV: 'production',
-              RESEND_API_KEY: 're_test_synthetic_key',
-              RESEND_FROM_EMAIL: 'notifications@example.test'
-            },
-            'production'
-          )
-        ).toThrow('Password reset email configuration is incomplete.');
-
-        expect(() =>
-          validatePasswordResetEmailConfiguration(
-            {
-              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
-              NODE_ENV: 'production',
-              RESEND_API_KEY: 're_test_synthetic_key',
-              RESEND_FROM_EMAIL: 'notifications@example.test',
-              FRONTEND_PASSWORD_RESET_URL:
-                'https://psos-production.up.railway.app/reset-password'
-            },
-            'production'
-          )
-        ).not.toThrow();
-      });
-
-      it('rejects reset URLs that drift from the configured production frontend origin', () => {
-        expect(() =>
-          getPasswordResetEmailConfiguration(
-            {
-              FRONTEND_ORIGIN: 'https://psos-production.up.railway.app',
-              RESEND_API_KEY: 're_test_synthetic_key',
-              RESEND_FROM_EMAIL: 'notifications@example.test',
-              FRONTEND_PASSWORD_RESET_URL:
-                'https://old-frontend.example/reset-password'
-            },
-            'production'
-          )
-        ).toThrow('configured frontend origin');
-
-        expect(() =>
-          getPasswordResetEmailConfiguration(
-            {
-              RESEND_API_KEY: 're_test_synthetic_key',
-              RESEND_FROM_EMAIL: 'notifications@example.test',
-              FRONTEND_PASSWORD_RESET_URL:
-                'http://localhost:3000/wrong-page'
-            },
-            'development'
-          )
-        ).toThrow('/reset-password page');
       });
 
       it('uses a bounded default token lifetime and validates overrides', () => {

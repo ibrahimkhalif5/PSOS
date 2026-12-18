@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getParentReturnPath, getRegistrationVerificationNavigation } from './authNavigation'
+import { getParentReturnPath, getPostLoginNavigation, getRegistrationVerificationNavigation } from './authNavigation'
 
 describe('authentication navigation', () => {
   it('returns to the original invitation, preserving its token fragment after login', () => {
@@ -25,5 +25,26 @@ describe('authentication navigation', () => {
 
   it('uses the parent dashboard as the default after an ordinary sign in', () => {
     expect(getParentReturnPath(undefined)).toBe('/parent/dashboard')
+  })
+
+  it('returns to account settings with the deletion selection after reauthentication', () => {
+    const resumeAccountDeletion = {
+      scope: 'household',
+      reason: 'privacy_concerns',
+      deletionConfirmed: true,
+    }
+
+    expect(getPostLoginNavigation(
+      { pathname: '/parent/settings' },
+      resumeAccountDeletion,
+      1_800_000_000_000,
+    )).toEqual({
+      to: '/parent/settings',
+      replace: true,
+      state: {
+        resumeAccountDeletion,
+        recentAuthenticationAt: 1_800_000_000_000,
+      },
+    })
   })
 })

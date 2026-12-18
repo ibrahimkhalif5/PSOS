@@ -14,6 +14,15 @@ describe('Google OAuth user-facing errors', () => {
       .toContain('Check the message in the authorization window')
   })
 
+  it('explains incremental Calendar write consent outcomes', () => {
+    expect(getOAuthCallbackFailureMessage('calendar', { code: 'CALENDAR_WRITE_SCOPE_MISSING' }))
+      .toContain('did not grant event access')
+    expect(getOAuthCallbackFailureMessage('calendar', { code: 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED' }))
+      .toContain('was not approved')
+    expect(getOAuthPopupClosedMessage('calendar', true, 'write'))
+      .toContain('event access was not enabled')
+  })
+
   it('distinguishes a closed authorization popup from a timeout', () => {
     expect(getOAuthPopupClosedMessage('calendar', true)).toContain('may have been cancelled')
     expect(getOAuthPopupClosedMessage('gmail', false)).toContain('wait timed out')

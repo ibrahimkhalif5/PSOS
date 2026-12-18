@@ -12,7 +12,7 @@ describe('public About page', () => {
     expect(markup).toContain('Our story')
     expect(markup).toContain('What it does')
     expect(markup).toContain('Made in Canada')
-    expect(markup).toContain('Calendar access is read-only.')
+    expect(markup).toContain('Calendar reading is separate from optional event-write access')
     expect(markup).toContain('Automatic email understanding, deadline detection and scheduled family summaries are not active yet.')
     expect(markup).toContain('Made in Canada, for families in Canada.')
     expect(markup).toContain('href="/register"')

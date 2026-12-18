@@ -1,0 +1,19 @@
+/* Keep real application text at a familiar, readable browser-default size. */
+html {
+  font-size: 100%;
+}
+
+body {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+/* Preserve display headings, brand marks, and text inside miniature product previews. */
+body :not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not(svg):not(.brand):not(.brand *):not(.ps-confirm-title):not(.hero-reel-animation *):not(.dashboard-shell *):not(.product-phone *) {
+  font-size: max(1rem, 1em) !important;
+}
+
+.parent-app-shell h2,
+.parent-app-shell h3 {
+  font-size: max(1rem, 1em) !important;
+}

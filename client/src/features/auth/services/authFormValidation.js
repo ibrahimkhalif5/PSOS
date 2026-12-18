@@ -23,7 +23,7 @@ export function updateRegistrationConfirmation(form, confirmation, checked) {
   }
 }
 
-export function getRegistrationFieldErrors(form) {
+export function getRegistrationFieldErrors(form, { requireConsent = true } = {}) {
   const errors = {}
   if (!form.firstName.trim()) errors.firstName = 'Enter your first name.'
   if (form.email.trim().length > 254 || !emailPattern.test(form.email.trim())) {
@@ -37,9 +37,11 @@ export function getRegistrationFieldErrors(form) {
   if (form.password !== form.confirmPassword) {
     errors.confirmPassword = 'Your passwords do not match.'
   }
-  if (!form.ageConfirmed) errors.ageConfirmed = 'Confirm that you are 18 or older.'
-  if (!form.acceptTermsOfService) errors.acceptTermsOfService = 'Accept the Terms of Service to continue.'
-  if (!form.acceptPrivacyPolicy) errors.acceptPrivacyPolicy = 'Acknowledge the Privacy Policy to continue.'
+  if (requireConsent) {
+    if (!form.ageConfirmed) errors.ageConfirmed = 'Confirm that you are 18 or older.'
+    if (!form.acceptTermsOfService) errors.acceptTermsOfService = 'Accept the Terms of Service to continue.'
+    if (!form.acceptPrivacyPolicy) errors.acceptPrivacyPolicy = 'Acknowledge the Privacy Policy to continue.'
+  }
   return errors
 }
 

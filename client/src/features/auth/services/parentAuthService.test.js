@@ -6,7 +6,7 @@ vi.mock('../../../services/apiClient', () => ({
 }))
 
 import { apiRequest } from '../../../services/apiClient'
-import { completePasswordReset, loginAccount, registerParent, requestPasswordReset, signInWithGoogle } from './parentAuthService'
+import { completePasswordReset, loginAccount, registerParent, requestAccountDeletion, requestPasswordReset, signInWithGoogle } from './parentAuthService'
 
 afterEach(() => vi.clearAllMocks())
 
@@ -68,6 +68,23 @@ describe('parent authentication service contracts', () => {
     apiRequest.mockRejectedValue(requestError)
 
     await expect(completePasswordReset('A'.repeat(43), 'new-password-123')).rejects.toBe(requestError)
+  })
+
+  it('submits explicit account deletion details to the authenticated deletion endpoint', async () => {
+    const response = { data: { deletionCompleted: true, alreadyDeleted: false } }
+    const input = {
+      confirmDeletion: true,
+      scope: 'account',
+      reason: 'privacy_concerns',
+      currentPassword: 'current-password',
+    }
+    apiRequest.mockResolvedValue(response)
+
+    await expect(requestAccountDeletion(input)).resolves.toEqual(response)
+    expect(apiRequest).toHaveBeenCalledWith('/api/auth/account-deletion', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
   })
 
   it('sends Google ID credentials and explicit registration consent to the actual auth endpoint', async () => {

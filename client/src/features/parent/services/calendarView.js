@@ -28,6 +28,11 @@ export function parseEventDate(event, edge = 'start') {
   return parseCalendarDate(value)
 }
 
+export function findLinkedCalendarEvent(events, target) {
+  if (!target?.id || !target.connectionId || !target.calendarId) return undefined
+  return events.find((event) => event.id === target.id && event.connectionId === target.connectionId && event.calendarId === target.calendarId)
+}
+
 export function isAllDayEvent(event) {
   return Boolean(event?.start?.date && !event?.start?.dateTime)
 }

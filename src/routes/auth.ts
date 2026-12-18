@@ -2,7 +2,6 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { Types } from 'mongoose';
 import { logger } from '../lib/logger.js';
-import { PasswordResetEmailDeliveryError } from '../services/passwordResetEmail.js';
 import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   authenticateUserWithEmailPassword,
@@ -19,7 +18,10 @@ import {
   completePasswordReset,
   requestPasswordReset
 } from '../services/passwordReset.js';
-import { passwordResetRateLimiter } from '../lib/passwordResetRateLimit.js';
+import {
+  accountDeletionRateLimiter,
+  passwordResetRateLimiter
+} from '../lib/passwordResetRateLimit.js';
 import {
   sessionCookieName,
   sessionCookieOptions
@@ -34,6 +36,10 @@ import { validateRegistrationInput } from '../validation/registerUser.js';
 import { validateResendVerificationInput } from '../validation/resendVerification.js';
 import { validateVerifyEmailInput } from '../validation/verifyEmail.js';
 import { validateGoogleSignInInput } from '../validation/googleSignIn.js';
+import {
+  requestAccountDeletion
+} from '../services/accountDeletion.js';
+import { validateAccountDeletionRequestInput } from '../validation/accountDeletion.js';
 
 export const authRouter = Router();
 
@@ -100,12 +106,8 @@ authRouter.post('/api/auth/forgot-password', async (req, res) => {
 
   try {
     await requestPasswordReset(validation.value.email);
-  } catch (error) {
-    const category =
-      error instanceof PasswordResetEmailDeliveryError
-        ? `email_${error.category}`
-        : 'request_processing';
-    logger.error('Password reset request failed', `category=${category}`);
+  } catch {
+    logger.error('Password reset request could not be completed');
   }
 
   return res.status(202).json({
@@ -196,6 +198,7 @@ authRouter.post('/api/auth/login', requireAuthorizedOrigin, async (req, res) => 
 
     await regenerateSession(req);
     req.session.userId = result.user.id;
+    req.session.authenticatedAt = Date.now();
     await saveSession(req);
 
     return res.status(200).json({ data: { user: result.user } });
@@ -271,6 +274,7 @@ authRouter.post('/api/auth/google', requireAuthorizedOrigin, async (req, res) =>
 
     await regenerateSession(req);
     req.session.userId = result.user.id;
+    req.session.authenticatedAt = Date.now();
     await saveSession(req);
 
     return res.status(200).json({
@@ -311,6 +315,105 @@ authRouter.get('/api/auth/me', async (req, res) => {
     });
   }
 });
+
+authRouter.post(
+  '/api/auth/account-deletion',
+  requireAuthorizedOrigin,
+  async (req, res) => {
+    if (!req.session.userId) return sendUnauthorized(res);
+    if (!accountDeletionRateLimiter.consume(req.session.userId)) {
+      return res.status(429).json({
+        error: {
+          code: 'ACCOUNT_DELETION_RATE_LIMITED',
+          message: 'Too many account deletion requests. Try again later.'
+        }
+      });
+    }
+
+    const validation = validateAccountDeletionRequestInput(req.body);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Account deletion request details are invalid.',
+          details: validation.errors
+        }
+      });
+    }
+
+    try {
+      const result = await requestAccountDeletion(
+        req.session.userId,
+        validation.value,
+        req.session.authenticatedAt
+      );
+      if (result.status === 'reauthentication-required') {
+        return res.status(403).json({
+          error: {
+            code: 'RECENT_AUTHENTICATION_REQUIRED',
+            message:
+              'Verify your password or sign in again before requesting deletion.'
+          }
+        });
+      }
+      if (result.status === 'invalid-credentials') {
+        return res.status(401).json({
+          error: {
+            code: 'INVALID_CREDENTIALS',
+            message: 'The current password is incorrect.'
+          }
+        });
+      }
+      if (result.status === 'household-owner-required') {
+        return res.status(403).json({
+          error: {
+            code: 'HOUSEHOLD_OWNER_REQUIRED',
+            message: 'Only the primary household owner may request household deletion.'
+          }
+        });
+      }
+      if (result.status === 'coparent-account') {
+        return res.status(403).json({
+          error: {
+            code: 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED',
+            message:
+              'Leave the shared household or contact its owner before deleting this account.'
+          }
+        });
+      }
+      if (result.status === 'shared-household') {
+        return res.status(409).json({
+          error: {
+            code: 'SHARED_HOUSEHOLD_DELETION_BLOCKED',
+            message:
+              'This account owns a household with another adult. Shared-household deletion is not supported.'
+          }
+        });
+      }
+
+      try {
+        await destroySession(req);
+      } catch {
+        logger.error('Account deletion completed but session destroy failed');
+      }
+      res.clearCookie(sessionCookieName, sessionCookieOptions);
+      return res.status(200).json({
+        data: {
+          deletionCompleted: true,
+          alreadyDeleted: result.status === 'already-deleted'
+        }
+      });
+    } catch {
+      logger.error('Account deletion failed');
+      return res.status(500).json({
+        error: {
+          code: 'ACCOUNT_DELETION_FAILED',
+          message: 'The account could not be deleted.'
+        }
+      });
+    }
+  }
+);
 
 authRouter.patch(
   '/api/auth/me',

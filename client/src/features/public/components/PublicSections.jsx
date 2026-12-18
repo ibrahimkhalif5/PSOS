@@ -47,7 +47,7 @@ const steps = [
     number: '02',
     title: 'Find what matters.',
     detail: 'Selected calendars',
-    copy: 'View upcoming events from the Google calendars you select. Calendar access is read-only.',
+    copy: 'View upcoming events from selected calendars. Optional Google permission lets you create and update timed events.',
   },
   {
     icon: Clock3,
@@ -117,7 +117,7 @@ const features = [
   {
     icon: ShieldCheck,
     title: "You're always in control.",
-    copy: 'Connections are optional. Calendar access is read-only; events are not changed.',
+    copy: 'Connections are optional. Event changes need separate Google permission and your confirmation.',
   },
   {
     icon: UsersRound,

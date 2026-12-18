@@ -1,22 +1,33 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import { Types } from 'mongoose';
 import { CalendarOAuthConfigurationError } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
 import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   disconnectCalendarConnection,
+  createCalendarEvent,
+  deleteCalendarEvent,
+  getCalendarWriteAuthorizationStatus,
   getAvailableCalendars,
   getSelectedCalendarIds,
   getUpcomingCalendarEvents,
   listCalendarConnections,
+  updateCalendarEvent,
   updateSelectedCalendarIds
 } from '../services/calendarConnections.js';
 import {
   completeCalendarAuthorization,
-  createCalendarAuthorizationUrl
+  createCalendarAuthorizationUrl,
+  createCalendarWriteAuthorizationUrl
 } from '../services/calendarOAuth.js';
 import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
+import {
+  validateCalendarEventCreateInput,
+  validateCalendarEventDeleteInput,
+  validateCalendarEventUpdateInput
+} from '../validation/calendarEventWrite.js';
 import {
   validateCalendarEventsQuery,
   validateSelectedCalendarsInput
@@ -66,6 +77,107 @@ function sendReconnectRequired(res: Response) {
   });
 }
 
+function isValidCalendarEventId(eventId: unknown): eventId is string {
+  return (
+    typeof eventId === 'string' &&
+    Boolean(eventId.trim()) &&
+    eventId.length <= 1024 &&
+    !/[\u0000-\u001f\u007f/]/.test(eventId)
+  );
+}
+
+function sendCalendarEventWriteFailure(
+  res: Response,
+  status:
+    | 'not-found'
+    | 'reconnect-required'
+    | 'write-authorization-required'
+    | 'calendar-not-selected'
+    | 'calendar-not-available'
+    | 'calendar-not-editable'
+    | 'event-not-found'
+    | 'recurring-series'
+    | 'invalid-event-time'
+    | 'provider-failed',
+  operation: 'create' | 'update' | 'delete'
+) {
+  if (status === 'not-found') return sendConnectionNotFound(res);
+  if (status === 'reconnect-required') return sendReconnectRequired(res);
+  if (status === 'write-authorization-required') {
+    return res.status(403).json({
+      error: {
+        code: 'CALENDAR_WRITE_AUTHORIZATION_REQUIRED',
+        message: 'Authorize Google Calendar event writing before this operation.'
+      }
+    });
+  }
+  if (status === 'calendar-not-selected') {
+    return res.status(404).json({
+      error: {
+        code: 'CALENDAR_NOT_SELECTED',
+        message: 'Select this calendar before writing events.'
+      }
+    });
+  }
+  if (status === 'calendar-not-available') {
+    return res.status(404).json({
+      error: {
+        code: 'CALENDAR_NOT_AVAILABLE',
+        message: 'The selected calendar is no longer available.'
+      }
+    });
+  }
+  if (status === 'calendar-not-editable') {
+    return res.status(403).json({
+      error: {
+        code: 'CALENDAR_NOT_EDITABLE',
+        message: 'The connected Google account cannot edit this calendar.'
+      }
+    });
+  }
+  if (status === 'event-not-found') {
+    return res.status(404).json({
+      error: {
+        code: 'CALENDAR_EVENT_NOT_FOUND',
+        message: 'The event could not be found in the selected calendar.'
+      }
+    });
+  }
+  if (status === 'recurring-series') {
+    return res.status(409).json({
+      error: {
+        code: 'CALENDAR_RECURRING_SERIES_DELETE_NOT_ALLOWED',
+        message:
+          'A recurring event series cannot be deleted here. Delete an individual occurrence instead.'
+      }
+    });
+  }
+  if (status === 'invalid-event-time') {
+    return res.status(400).json({
+      error: {
+        code: 'CALENDAR_EVENT_TIME_INVALID',
+        message: 'The updated event start and end times are invalid.'
+      }
+    });
+  }
+  return res.status(502).json({
+    error: {
+      code:
+        operation === 'create'
+          ? 'CALENDAR_EVENT_CREATE_FAILED'
+          : operation === 'update'
+            ? 'CALENDAR_EVENT_UPDATE_FAILED'
+            : 'CALENDAR_EVENT_DELETE_FAILED',
+      message:
+        operation === 'create'
+          ? 'The Google Calendar event could not be created.'
+          : operation === 'update'
+            ? 'The Google Calendar event could not be updated.'
+            : 'The Google Calendar event could not be deleted.'
+    }
+  });
+}
+
 function saveSession(req: Request): Promise<void> {
   return new Promise((resolve, reject) => {
     req.session.save((error) => {
@@ -101,6 +213,56 @@ calendarRouter.get('/api/integrations/calendar/authorize', async (req, res) => {
   }
 });
 
+calendarRouter.get(
+  '/api/integrations/calendar/connections/:id/authorize-write',
+  async (req, res) => {
+    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    const connectionId = req.params.id;
+    if (typeof connectionId !== 'string') return sendConnectionNotFound(res);
+
+    try {
+      const status = await getCalendarWriteAuthorizationStatus(
+        req.session.userId,
+        connectionId
+      );
+      if (status.status === 'not-found') return sendConnectionNotFound(res);
+      if (status.status === 'reconnect-required') {
+        return sendReconnectRequired(res);
+      }
+      if (status.status === 'already-authorized') {
+        return res.status(409).json({
+          error: {
+            code: 'CALENDAR_WRITE_ALREADY_AUTHORIZED',
+            message: 'Google Calendar event writing is already authorized.'
+          }
+        });
+      }
+
+      const state = createOAuthState();
+      const authorizationUrl = createCalendarWriteAuthorizationUrl(state);
+      req.session.calendarOAuthState = {
+        value: state,
+        expiresAt: Date.now() + oauthStateLifetimeMs,
+        intent: 'write',
+        connectionId
+      };
+      await saveSession(req);
+      return res.redirect(302, authorizationUrl);
+    } catch (error) {
+      if (error instanceof CalendarOAuthConfigurationError) {
+        return sendConfigurationUnavailable(res);
+      }
+      logger.error('Calendar write authorization could not be started');
+      return res.status(500).json({
+        error: {
+          code: 'CALENDAR_AUTHORIZATION_FAILED',
+          message: 'Calendar write authorization could not be started.'
+        }
+      });
+    }
+  }
+);
+
 calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   res.set({
     'Cache-Control': 'no-store',
@@ -109,9 +271,13 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   const userId = req.session.userId;
   const savedState = req.session.calendarOAuthState;
   if (!isValidUserId(userId)) return sendUnauthorized(res);
+  const writeConnectionId =
+    savedState?.intent === 'write' ? savedState.connectionId : undefined;
 
   if (
     !savedState ||
+    (savedState.intent === 'write' &&
+      (!writeConnectionId || !Types.ObjectId.isValid(writeConnectionId))) ||
     savedState.expiresAt <= Date.now() ||
     !matchesOAuthState(req.query.state, savedState.value)
   ) {
@@ -146,8 +312,13 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   if (typeof req.query.error === 'string') {
     return res.status(400).json({
       error: {
-        code: 'CALENDAR_AUTHORIZATION_CANCELLED',
-        message: 'Google Calendar authorization was cancelled.'
+        code:
+          writeConnectionId
+            ? 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED'
+            : 'CALENDAR_AUTHORIZATION_CANCELLED',
+        message: writeConnectionId
+          ? 'Google Calendar write authorization was cancelled.'
+          : 'Google Calendar authorization was cancelled.'
       }
     });
   }
@@ -161,14 +332,29 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   }
 
   try {
-    const connection = await completeCalendarAuthorization(
-      userId,
-      req.query.code
-    );
+    const connection = writeConnectionId
+      ? await completeCalendarAuthorization(userId, req.query.code, {
+          expectedConnectionId: writeConnectionId
+        })
+      : await completeCalendarAuthorization(userId, req.query.code);
+    if (!connection) return sendConnectionNotFound(res);
     return res.status(200).json({ data: { connection } });
   } catch (error) {
     if (error instanceof CalendarOAuthConfigurationError) {
       return sendConfigurationUnavailable(res);
+    }
+    if (
+      writeConnectionId &&
+      error instanceof OAuthCallbackFailure &&
+      error.stage === 'scope_validation'
+    ) {
+      return res.status(403).json({
+        error: {
+          code: 'CALENDAR_WRITE_SCOPE_MISSING',
+          message:
+            'Google did not grant event-writing permission. Start authorization again and approve the requested Calendar access.'
+        }
+      });
     }
     if (process.env.NODE_ENV === 'development') {
       const failure =
@@ -186,8 +372,175 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         message: 'Google Calendar authorization could not be completed.'
       }
     });
+
   }
 });
+
+calendarRouter.post(
+  '/api/integrations/calendar/connections/:id/events',
+  requireAuthorizedOrigin,
+  async (req, res) => {
+    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    const connectionId = req.params.id;
+    if (typeof connectionId !== 'string') return sendConnectionNotFound(res);
+
+    const validation = validateCalendarEventCreateInput(req.body);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: {
+          code: 'CALENDAR_EVENT_INVALID',
+          message: 'Calendar event details are invalid.',
+          details: validation.errors
+        }
+      });
+    }
+
+    try {
+      const result = await createCalendarEvent(
+        req.session.userId,
+        connectionId,
+        validation.value
+      );
+      if (result.status !== 'ok') {
+        return sendCalendarEventWriteFailure(res, result.status, 'create');
+      }
+      return res.status(201).json({ data: { event: result.value } });
+    } catch (error) {
+      if (error instanceof CalendarOAuthConfigurationError) {
+        return sendConfigurationUnavailable(res);
+      }
+      logger.error('Calendar event creation request failed');
+      return res.status(502).json({
+        error: {
+          code: 'CALENDAR_EVENT_CREATE_FAILED',
+          message: 'The Google Calendar event could not be created.'
+        }
+      });
+    }
+  }
+);
+
+calendarRouter.patch(
+  '/api/integrations/calendar/connections/:id/events',
+  requireAuthorizedOrigin,
+  (req, res) => {
+    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    return res.status(400).json({
+      error: {
+        code: 'CALENDAR_EVENT_ID_REQUIRED',
+        message: 'A Google Calendar event ID is required.'
+      }
+    });
+  }
+);
+
+calendarRouter.patch(
+  '/api/integrations/calendar/connections/:id/events/:eventId',
+  requireAuthorizedOrigin,
+  async (req, res) => {
+    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    const connectionId = req.params.id;
+    const eventId = req.params.eventId;
+    if (typeof connectionId !== 'string') return sendConnectionNotFound(res);
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({
+        error: {
+          code: 'CALENDAR_EVENT_ID_INVALID',
+          message: 'A valid Google Calendar event ID is required.'
+        }
+      });
+    }
+
+    const validation = validateCalendarEventUpdateInput(req.body);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: {
+          code: 'CALENDAR_EVENT_INVALID',
+          message: 'Calendar event updates are invalid.',
+          details: validation.errors
+        }
+      });
+    }
+
+    try {
+      const result = await updateCalendarEvent(
+        req.session.userId,
+        connectionId,
+        eventId,
+        validation.value
+      );
+      if (result.status !== 'ok') {
+        return sendCalendarEventWriteFailure(res, result.status, 'update');
+      }
+      return res.status(200).json({ data: { event: result.value } });
+    } catch (error) {
+      if (error instanceof CalendarOAuthConfigurationError) {
+        return sendConfigurationUnavailable(res);
+      }
+      logger.error('Calendar event update request failed');
+      return res.status(502).json({
+        error: {
+          code: 'CALENDAR_EVENT_UPDATE_FAILED',
+          message: 'The Google Calendar event could not be updated.'
+        }
+      });
+    }
+  }
+);
+
+calendarRouter.delete(
+  '/api/integrations/calendar/connections/:id/events/:eventId',
+  requireAuthorizedOrigin,
+  async (req, res) => {
+    if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+    const connectionId = req.params.id;
+    const eventId = req.params.eventId;
+    if (typeof connectionId !== 'string') return sendConnectionNotFound(res);
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({
+        error: {
+          code: 'CALENDAR_EVENT_ID_INVALID',
+          message: 'A valid Google Calendar event ID is required.'
+        }
+      });
+    }
+
+    const validation = validateCalendarEventDeleteInput(req.query);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: {
+          code: 'CALENDAR_EVENT_INVALID',
+          message: 'Calendar event deletion parameters are invalid.',
+          details: validation.errors
+        }
+      });
+    }
+
+    try {
+      const result = await deleteCalendarEvent(
+        req.session.userId,
+        connectionId,
+        eventId,
+        validation.value.calendarId
+      );
+      if (result.status !== 'ok') {
+        return sendCalendarEventWriteFailure(res, result.status, 'delete');
+      }
+      return res.status(204).end();
+    } catch (error) {
+      if (error instanceof CalendarOAuthConfigurationError) {
+        return sendConfigurationUnavailable(res);
+      }
+      logger.error('Calendar event deletion request failed');
+      return res.status(502).json({
+        error: {
+          code: 'CALENDAR_EVENT_DELETE_FAILED',
+          message: 'The Google Calendar event could not be deleted.'
+        }
+      });
+    }
+  }
+);
 
 calendarRouter.get(
   '/api/integrations/calendar/connections',

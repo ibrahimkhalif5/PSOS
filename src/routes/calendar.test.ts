@@ -4,24 +4,34 @@ import request from 'supertest';
 const {
   authenticateUserMock,
   createCalendarAuthorizationUrlMock,
+  createCalendarWriteAuthorizationUrlMock,
   completeCalendarAuthorizationMock,
   listCalendarConnectionsMock,
+  getCalendarWriteAuthorizationStatusMock,
   getAvailableCalendarsMock,
   getSelectedCalendarIdsMock,
   updateSelectedCalendarIdsMock,
   getUpcomingCalendarEventsMock,
+  createCalendarEventMock,
+  deleteCalendarEventMock,
+  updateCalendarEventMock,
   disconnectCalendarConnectionMock,
   createGmailAuthorizationUrlMock,
   completeGmailAuthorizationMock
 } = vi.hoisted(() => ({
   authenticateUserMock: vi.fn(),
   createCalendarAuthorizationUrlMock: vi.fn(),
+  createCalendarWriteAuthorizationUrlMock: vi.fn(),
   completeCalendarAuthorizationMock: vi.fn(),
   listCalendarConnectionsMock: vi.fn(),
+  getCalendarWriteAuthorizationStatusMock: vi.fn(),
   getAvailableCalendarsMock: vi.fn(),
   getSelectedCalendarIdsMock: vi.fn(),
   updateSelectedCalendarIdsMock: vi.fn(),
   getUpcomingCalendarEventsMock: vi.fn(),
+  createCalendarEventMock: vi.fn(),
+  deleteCalendarEventMock: vi.fn(),
+  updateCalendarEventMock: vi.fn(),
   disconnectCalendarConnectionMock: vi.fn(),
   createGmailAuthorizationUrlMock: vi.fn(),
   completeGmailAuthorizationMock: vi.fn()
@@ -34,15 +44,22 @@ vi.mock('../services/authenticateUser.js', () => ({
 
 vi.mock('../services/calendarOAuth.js', () => ({
   createCalendarAuthorizationUrl: createCalendarAuthorizationUrlMock,
+  createCalendarWriteAuthorizationUrl:
+    createCalendarWriteAuthorizationUrlMock,
   completeCalendarAuthorization: completeCalendarAuthorizationMock
 }));
 
 vi.mock('../services/calendarConnections.js', () => ({
   listCalendarConnections: listCalendarConnectionsMock,
+  getCalendarWriteAuthorizationStatus:
+    getCalendarWriteAuthorizationStatusMock,
+  createCalendarEvent: createCalendarEventMock,
   getAvailableCalendars: getAvailableCalendarsMock,
   getSelectedCalendarIds: getSelectedCalendarIdsMock,
   updateSelectedCalendarIds: updateSelectedCalendarIdsMock,
   getUpcomingCalendarEvents: getUpcomingCalendarEventsMock,
+  updateCalendarEvent: updateCalendarEventMock,
+  deleteCalendarEvent: deleteCalendarEventMock,
   disconnectCalendarConnection: disconnectCalendarConnectionMock
 }));
 
@@ -85,6 +102,13 @@ const events = [
     end: { dateTime: '2026-11-27T15:30:00Z' }
   }
 ];
+const writtenEvent = {
+  id: 'event-created',
+  summary: 'School Parent Meeting',
+  htmlLink: 'https://calendar.google.test/event-created',
+  start: { dateTime: '2026-12-18T10:00:00-05:00' },
+  end: { dateTime: '2026-12-18T11:00:00-05:00' }
+};
 
 async function authenticatedClient() {
   authenticateUserMock.mockResolvedValue({
@@ -105,6 +129,10 @@ beforeEach(() => {
   createCalendarAuthorizationUrlMock.mockImplementation(
     (state: string) =>
       `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`
+  );
+  createCalendarWriteAuthorizationUrlMock.mockImplementation(
+    (state: string) =>
+      `https://accounts.google.com/o/oauth2/v2/auth?state=${state}&scope=calendar.events`
   );
   createGmailAuthorizationUrlMock.mockImplementation(
     (state: string) =>
@@ -133,6 +161,18 @@ beforeEach(() => {
     status: 'ok',
     value: { events }
   });
+  getCalendarWriteAuthorizationStatusMock.mockResolvedValue({
+    status: 'ok',
+    value: { email: 'maya@example.com' }
+  });
+  createCalendarEventMock.mockResolvedValue({
+    status: 'ok',
+    value: writtenEvent
+  });
+  updateCalendarEventMock.mockResolvedValue({
+    status: 'ok',
+    value: { ...writtenEvent, summary: 'Rescheduled' }
+  });
   disconnectCalendarConnectionMock.mockResolvedValue(true);
 });
 
@@ -154,12 +194,66 @@ describe('Google Calendar routes', () => {
         `/api/integrations/calendar/connections/${connection.id}/events`
       )
       .query({ calendarId: 'primary' });
+    const writeAuthorize = await request(app).get(
+      `/api/integrations/calendar/connections/${connection.id}/authorize-write`
+    );
+    const createEvent = await request(app)
+      .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+      .set('Origin', 'http://localhost:3000')
+      .send({});
 
     expect(authorize.status).toBe(401);
     expect(connections.status).toBe(401);
     expect(calendarEvents.status).toBe(401);
+    expect(writeAuthorize.status).toBe(401);
+    expect(createEvent.status).toBe(401);
     expect(getUpcomingCalendarEventsMock).not.toHaveBeenCalled();
     expect(createCalendarAuthorizationUrlMock).not.toHaveBeenCalled();
+  });
+
+  it('starts write authorization for an owned connection and binds callback to it', async () => {
+    const client = await authenticatedClient();
+    const start = await client.get(
+      `/api/integrations/calendar/connections/${connection.id}/authorize-write`
+    );
+    const state = new URL(start.headers.location).searchParams.get('state');
+
+    expect(start.status).toBe(302);
+    expect(getCalendarWriteAuthorizationStatusMock).toHaveBeenCalledWith(
+      user.id,
+      connection.id
+    );
+
+    const callback = await client
+      .get('/api/integrations/calendar/callback')
+      .query({ state, code: 'calendar-write-code' });
+
+    expect(callback.status).toBe(200);
+    expect(completeCalendarAuthorizationMock).toHaveBeenCalledWith(
+      user.id,
+      'calendar-write-code',
+      { expectedConnectionId: connection.id }
+    );
+  });
+
+  it('does not continue write authorization if the user declined the added scope', async () => {
+    completeCalendarAuthorizationMock.mockRejectedValue(
+      new OAuthCallbackFailure(
+        'scope_validation',
+        'Google did not grant the Calendar event write scope.'
+      )
+    );
+    const client = await authenticatedClient();
+    const start = await client.get(
+      `/api/integrations/calendar/connections/${connection.id}/authorize-write`
+    );
+    const state = new URL(start.headers.location).searchParams.get('state');
+    const callback = await client
+      .get('/api/integrations/calendar/callback')
+      .query({ state, code: 'calendar-write-code' });
+
+    expect(callback.status).toBe(403);
+    expect(callback.body.error.code).toBe('CALENDAR_WRITE_SCOPE_MISSING');
   });
 
   it('keeps Calendar and Gmail authorization states independent in one session', async () => {
@@ -346,6 +440,214 @@ describe('Google Calendar routes', () => {
       'primary',
       { maxResults: 10, timeMin: expect.any(String) }
     );
+  });
+
+  describe('Calendar event write routes', () => {
+    const createBody = {
+      calendarId: 'primary',
+      title: 'School Parent Meeting',
+      start: '2026-12-18T10:00:00-05:00',
+      end: '2026-12-18T11:00:00-05:00',
+      timeZone: 'America/Toronto',
+      description: 'Meeting with school teacher',
+      location: 'School Office'
+    };
+
+    it('creates an event on the selected calendar and returns safe details', async () => {
+      const client = await authenticatedClient();
+      const response = await client
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send(createBody);
+
+      expect(response.status).toBe(201);
+      expect(response.body).toEqual({ data: { event: writtenEvent } });
+      expect(createCalendarEventMock).toHaveBeenCalledWith(
+        user.id,
+        connection.id,
+        createBody
+      );
+    });
+
+    it('rejects invalid create data, missing authentication, and untrusted origins', async () => {
+      const client = await authenticatedClient();
+      const invalid = await client
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send({ ...createBody, attendees: [{ email: 'someone@example.test' }] });
+      const blocked = await client
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'https://attacker.example')
+        .send(createBody);
+      const unauthenticated = await request(app)
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send(createBody);
+
+      expect(invalid.status).toBe(400);
+      expect(invalid.body.error.code).toBe('CALENDAR_EVENT_INVALID');
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+      expect(unauthenticated.status).toBe(401);
+      expect(createCalendarEventMock).not.toHaveBeenCalled();
+    });
+
+    it('returns a clear error when incremental write permission is missing', async () => {
+      createCalendarEventMock.mockResolvedValue({
+        status: 'write-authorization-required'
+      });
+      const client = await authenticatedClient();
+      const response = await client
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send(createBody);
+
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe(
+        'CALENDAR_WRITE_AUTHORIZATION_REQUIRED'
+      );
+    });
+
+    it('updates only supplied event fields and rejects a missing event ID', async () => {
+      const client = await authenticatedClient();
+      const missingId = await client
+        .patch(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send({ calendarId: 'primary', title: 'Rescheduled' });
+      const response = await client
+        .patch(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .set('Origin', 'http://localhost:3000')
+        .send({ calendarId: 'primary', title: 'Rescheduled' });
+
+      expect(missingId.status).toBe(400);
+      expect(missingId.body.error.code).toBe('CALENDAR_EVENT_ID_REQUIRED');
+      expect(response.status).toBe(200);
+      expect(response.body.data.event.summary).toBe('Rescheduled');
+      expect(updateCalendarEventMock).toHaveBeenCalledWith(
+        user.id,
+        connection.id,
+        'event-1',
+        { calendarId: 'primary', title: 'Rescheduled' }
+      );
+    });
+
+    it('maps nonexistent events and provider failures to controlled errors', async () => {
+      const client = await authenticatedClient();
+      updateCalendarEventMock.mockResolvedValueOnce({
+        status: 'event-not-found'
+      });
+      const missing = await client
+        .patch(
+          `/api/integrations/calendar/connections/${connection.id}/events/missing-event`
+        )
+        .set('Origin', 'http://localhost:3000')
+        .send({ calendarId: 'primary', title: 'Rescheduled' });
+      createCalendarEventMock.mockResolvedValueOnce({
+        status: 'provider-failed'
+      });
+      const providerFailure = await client
+        .post(`/api/integrations/calendar/connections/${connection.id}/events`)
+        .set('Origin', 'http://localhost:3000')
+        .send(createBody);
+
+      expect(missing.status).toBe(404);
+      expect(missing.body.error.code).toBe('CALENDAR_EVENT_NOT_FOUND');
+      expect(providerFailure.status).toBe(502);
+      expect(providerFailure.body.error.code).toBe(
+        'CALENDAR_EVENT_CREATE_FAILED'
+      );
+    });
+
+    it('deletes the explicitly selected event and returns no content', async () => {
+      const client = await authenticatedClient();
+      deleteCalendarEventMock.mockResolvedValue({
+        status: 'ok',
+        value: undefined
+      });
+      const response = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'http://localhost:3000');
+
+      expect(response.status).toBe(204);
+      expect(response.text).toBe('');
+      expect(deleteCalendarEventMock).toHaveBeenCalledWith(
+        user.id,
+        connection.id,
+        'event-1',
+        'primary'
+      );
+    });
+
+    it('rejects missing calendar IDs, invalid event IDs, untrusted origins, and anonymous users', async () => {
+      const client = await authenticatedClient();
+      const missingCalendar = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .set('Origin', 'http://localhost:3000');
+      const invalidEventId = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/%2F`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'http://localhost:3000');
+      const blockedOrigin = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'https://attacker.example');
+      const anonymous = await request(app)
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'http://localhost:3000');
+
+      expect(missingCalendar.status).toBe(400);
+      expect(missingCalendar.body.error.code).toBe('CALENDAR_EVENT_INVALID');
+      expect(invalidEventId.status).toBe(400);
+      expect(invalidEventId.body.error.code).toBe('CALENDAR_EVENT_ID_INVALID');
+      expect(blockedOrigin.status).toBe(403);
+      expect(anonymous.status).toBe(401);
+      expect(deleteCalendarEventMock).not.toHaveBeenCalled();
+    });
+
+    it('returns controlled errors for missing write permission and recurring series', async () => {
+      const client = await authenticatedClient();
+      deleteCalendarEventMock.mockResolvedValueOnce({
+        status: 'write-authorization-required'
+      });
+      const noPermission = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/event-1`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'http://localhost:3000');
+      deleteCalendarEventMock.mockResolvedValueOnce({
+        status: 'recurring-series'
+      });
+      const series = await client
+        .delete(
+          `/api/integrations/calendar/connections/${connection.id}/events/series-master`
+        )
+        .query({ calendarId: 'primary' })
+        .set('Origin', 'http://localhost:3000');
+
+      expect(noPermission.status).toBe(403);
+      expect(noPermission.body.error.code).toBe(
+        'CALENDAR_WRITE_AUTHORIZATION_REQUIRED'
+      );
+      expect(series.status).toBe(409);
+      expect(series.body.error.code).toBe(
+        'CALENDAR_RECURRING_SERIES_DELETE_NOT_ALLOWED'
+      );
+    });
   });
 
   it('returns a continuation token and passes page size and date filters to the service', async () => {

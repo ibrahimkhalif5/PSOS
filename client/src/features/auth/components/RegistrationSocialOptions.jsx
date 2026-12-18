@@ -1,10 +1,10 @@
-import { GoogleSignInButton } from './GoogleSignInButton'
+import { GoogleSignInTrigger } from './GoogleSignInButton'
 
-export function RegistrationSocialOptions({ onGoogleCredential, disabled = false }) {
+export function RegistrationSocialOptions({ onGoogleClick, disabled = false }) {
   return <section className="parent-registration-social" aria-label="Alternative registration options">
     <div className="parent-registration-divider"><span>OR SIGN UP WITH</span></div>
     <div className="parent-registration-social-stack">
-      <div className="parent-social-google-wrap"><GoogleSignInButton onCredential={onGoogleCredential} disabled={disabled} /></div>
+      <div className="parent-social-google-wrap"><GoogleSignInTrigger onClick={onGoogleClick} disabled={disabled} /></div>
       <button className="parent-social-button parent-social-apple" type="button" disabled title="Apple sign-in is not available yet." aria-describedby="apple-sign-in-unavailable">
         <AppleLogo />
         <span>Continue with Apple</span>

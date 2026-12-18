@@ -187,3 +187,28 @@
 - Postman and handoff: Added four ready-to-send requests under `KAN-65 - Calendar Event Pagination`: list connections, get selected calendars, get first event page, and get next event page. Collection scripts set the date window and carry the connection, calendar, and continuation token between requests. Updated the API contract and Ibrahim's pagination instructions in the README.
 - Verification: Focused Calendar tests passed (3 files, 39 tests); full backend suite passed (48 files, 344 tests); `npm run typecheck`, `npm run build`, collection JSON/script parsing, and `git diff --check` passed. Newman passed all four KAN-65 request scripts/assertions against a temporary loopback mock API (four `200` mock responses, zero failures), including continuation-token handoff.
 - Limitations: No live Calendar API/Postman request or MongoDB persistence test was executed. The Newman run used synthetic mock responses, not the backend or a Google-connected account. Manual verification with an authenticated local Postman session and a selected calendar remains pending; no Google OAuth credentials were configured or exposed.
+
+## KAN-70: Calendar create/update integration polish
+
+- Postman: Removed the private-environment test-calendar ID requirement. The five-request KAN-70 flow now captures the eligible connection ID, requires exactly one calendar with the dedicated test name and a `writer`/`owner` role, confirms it is selected before writes, and captures the created event ID for the update request. Collection variables are only a test-flow convenience; normal API usage does not depend on Postman scripts or test variables.
+- Frontend handoff: Documented the one-time explicit Calendar write-consent and calendar-selection flow, session-cookie/authorized-origin requirements, connection readiness fields, create/update contracts, and recovery from reconnect, missing write permission, uneditable calendars, or missing selection.
+- Persistence review: Selected calendar IDs and granted OAuth scopes are stored on the MongoDB Calendar connection; OAuth access/refresh credentials are encrypted and omitted from normal serialization. These values are not session-only and persist when the service reconnects to the same database with the configured encryption key. No live database restart check was run in this pass; automated persistence tests use mocks.
+- Verification results: Focused Calendar tests passed (5 files/64 tests); all five KAN-70 requests and their Postman scripts parsed, with no environment-only test-calendar variable; typecheck/build passed. Automated persistence tests use mocks, and no live cross-login/backend-restart persistence check was run.
+
+## KAN-71: Google Calendar event deletion
+
+- Work completed: Added authenticated `DELETE /api/integrations/calendar/connections/:id/events/:eventId?calendarId=...`, reusing the owned connection, selected calendar, recorded `calendar.events` grant, and current Google writer/owner checks. The route checks the requested event, blocks recurring-series master deletion, deletes only the specified event, and returns `204`.
+- Safety and handoff: Request logging excludes calendar event paths. The KAN-71 Postman request requires the connection, verified dedicated test-calendar ID, and event ID captured by the KAN-70 test flow; live deletion was not run during this task.
+
+## KAN-72 initial implementation: deletion-request foundation (superseded)
+
+- Work completed: Added authenticated `POST` and `GET /api/auth/account-deletion` endpoints. Requests require explicit confirmation and a predefined reason; email/password users re-enter their current password, while Google-only users need authentication within five minutes. Household scope is restricted to the primary owner.
+- Data safety: The request is private on the User record and stored atomically to prevent duplicate submissions. Responses always report `deletionCompleted: false`; no account, household, integration, session, or backup data is removed. Rate limiting and authorized-origin protection are applied to the write endpoint.
+- Frontend/Postman handoff: Documented request/status contracts, credentialed-session use, owner and reauthentication errors, pending state, and the isolated synthetic-account Postman flow. The proposed 30-day account deletion, 90-day backup expiration, and household/co-parent lifecycle remain policy blockers; no erasure worker or cancellation endpoint is implemented.
+
+## KAN-72 update: immediate development/test deletion
+
+- Replaced the request-only operation with transactional active-database deletion through the existing `POST /api/auth/account-deletion` endpoint. Success reports `deletionCompleted: true`, clears the session, and allows re-registration with the same email. The obsolete GET status endpoint and persisted request field were removed.
+- Cleanup removes the User, verification and reset tokens, all MongoDB sessions, Gmail/Calendar connection records, summary preferences, user memberships/invitations, and an isolated owner household with its family members and household records. Google data is not changed or revoked.
+- Safety: requests from active co-parents are rejected; owners with an accepted co-parent are blocked without data changes. Google-only accounts still require recent authentication. This is active-database deletion for local development/testing only; backups and production retention remain separate.
+- Postman now provides the disposable registration → verification → login → household/data setup → delete → old-session/credential/token checks → same-email re-registration → fresh-household sequence. Tokens and test credentials stay in a private local environment.

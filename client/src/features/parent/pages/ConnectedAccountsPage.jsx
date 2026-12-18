@@ -21,8 +21,8 @@ const providers = [
     id: 'calendar',
     name: 'Google Calendar',
     icon: CalendarDays,
-    description: 'Connect your calendar to view upcoming family events.',
-    transparency: 'Read-only access. ParentSOS cannot create, edit, or delete calendar events.',
+    description: 'Connect Google Calendar to view selected events and, if you choose, create or update timed events.',
+    transparency: 'Reading is separate from optional event-write permission. ParentSOS never sends invitations or deletes events.',
   },
 ]
 
@@ -451,8 +451,8 @@ export default function ConnectedAccountsPage() {
           const detail = id === 'gmail' ? gmailDetails[connection.id] : calendarDetails[connection.id]
           const needsReconnect = connection.status === 'reconnect_required'
           return <section className="integration-connection" key={connection.id} aria-label={`${name} account ${connection.email}`}>
-            <div className="integration-connection-heading">
-              <div className="integration-account-identity"><b>{connection.email}</b><span className={`account-status ${needsReconnect ? 'needs-attention' : 'connected'}`}><i />{needsReconnect ? 'Reconnect required' : 'Connected'}</span></div>
+              <div className="integration-connection-heading">
+               <div className="integration-account-identity"><b>{connection.email}</b><span className={`account-status ${needsReconnect ? 'needs-attention' : 'connected'}`}><i />{needsReconnect ? 'Reconnect required' : 'Connected'}</span>{id === 'calendar' && !needsReconnect && <small className="calendar-permission-status">{connection.canWriteEvents ? 'Optional event changes enabled' : 'Event changes need optional permission'}</small>}</div>
               <div className="integration-connection-actions">
                 {needsReconnect && <button className="account-action" type="button" disabled={Boolean(connectBusy) || !consents[id]} onClick={() => connectProvider(id)}>{isConnecting ? 'Connecting…' : 'Reconnect'}</button>}
                 <button className="account-action" type="button" disabled={busyAction} onClick={() => setConfirmation({ provider: id, connection })}><Unplug size={13} /> Disconnect</button>

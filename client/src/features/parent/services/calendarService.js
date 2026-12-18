@@ -5,6 +5,12 @@ export function getCalendarAuthorizationUrl() {
   return apiUrl('/api/integrations/calendar/authorize')
 }
 
+export function getCalendarWriteAuthorizationUrl(connectionId) {
+  return apiUrl(
+    `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/authorize-write`,
+  )
+}
+
 export async function listCalendarConnections() {
   const payload = await apiRequest('/api/integrations/calendar/connections')
   return payload.data.connections
@@ -42,6 +48,30 @@ export async function getCalendarEvents(connectionId, calendarId, options = {}) 
     `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/events?${query}`,
   )
   return payload.data
+}
+
+export async function createCalendarEvent(connectionId, event) {
+  const payload = await apiRequest(
+    `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/events`,
+    { method: 'POST', body: jsonBody(event) },
+  )
+  return payload.data.event
+}
+
+export async function updateCalendarEvent(connectionId, eventId, event) {
+  const payload = await apiRequest(
+    `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/events/${encodeURIComponent(eventId)}`,
+    { method: 'PATCH', body: jsonBody(event) },
+  )
+  return payload.data.event
+}
+
+export function deleteCalendarEvent(connectionId, eventId, calendarId) {
+  const query = new URLSearchParams({ calendarId })
+  return apiRequest(
+    `/api/integrations/calendar/connections/${encodeURIComponent(connectionId)}/events/${encodeURIComponent(eventId)}?${query}`,
+    { method: 'DELETE' },
+  )
 }
 
 export function disconnectCalendar(connectionId) {

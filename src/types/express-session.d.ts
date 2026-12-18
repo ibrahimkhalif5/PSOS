@@ -3,6 +3,7 @@ import 'express-session';
 declare module 'express-session' {
   interface SessionData {
     userId?: string;
+    authenticatedAt?: number;
     gmailOAuthState?: {
       value: string;
       expiresAt: number;
@@ -10,6 +11,8 @@ declare module 'express-session' {
     calendarOAuthState?: {
       value: string;
       expiresAt: number;
+      intent?: 'write';
+      connectionId?: string;
     };
   }
 }

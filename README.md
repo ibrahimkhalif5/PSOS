@@ -114,9 +114,9 @@ Malformed input returns `400 VALIDATION_ERROR`. Unknown, expired, consumed, or o
 
 ## Forgot password and secure reset
 
-`POST /api/auth/forgot-password` accepts only `{"email":"person@example.com"}`. Valid email requests always return `202` with the same generic response for existing, unknown, Google-only, unverified, or cooling-down accounts. Invalid input returns `400 VALIDATION_ERROR`; more than 10 reset requests from one IP within 15 minutes returns `429 PASSWORD_RESET_RATE_LIMITED`. Eligible verified email/password accounts receive a single-use reset link after the per-account 60-second cooldown. Delivery failures are logged with a safe category (configuration, provider, or request processing) and do not change the response.
+`POST /api/auth/forgot-password` accepts only `{"email":"person@example.com"}`. Valid email requests always return `202` with the same generic response for existing, unknown, Google-only, unverified, or cooling-down accounts. Invalid input returns `400 VALIDATION_ERROR`; more than 10 reset requests from one IP within 15 minutes returns `429 PASSWORD_RESET_RATE_LIMITED`. Eligible verified email/password accounts receive a single-use reset link after the per-account 60-second cooldown. Delivery failures are logged generically and do not change the response.
 
-Reset links contain a cryptographically random 32-byte token. MongoDB stores only its SHA-256 hash; links expire after 30 minutes by default. Configure `PASSWORD_RESET_TOKEN_TTL_SECONDS` to override the lifetime and `FRONTEND_PASSWORD_RESET_URL` to the frontend `/reset-password` page (for example `http://localhost:3000/reset-password` in local development). Production reset URLs must use HTTPS. Production startup now fails fast if the reset-mail API key or URL is missing, or the sender/URL is malformed, rather than accepting reset requests that cannot send mail. The API still returns a generic `202` for valid requests to prevent account enumeration; check Railway logs for the safe failure category and Resend's email logs for provider delivery status. The page reads the `token` query parameter and submits it in the request body; the API never returns or logs the raw token.
+Reset links contain a cryptographically random 32-byte token. MongoDB stores only its SHA-256 hash; links expire after 30 minutes by default. Configure `PASSWORD_RESET_TOKEN_TTL_SECONDS` to override the lifetime and `FRONTEND_PASSWORD_RESET_URL` to the frontend `/reset-password` page (for example `http://localhost:3000/reset-password` in local development). Production reset URLs must use HTTPS. The page reads the `token` query parameter and submits it in the request body; the API never returns or logs the raw token.
 
 `POST /api/auth/reset-password` accepts only:
 
@@ -181,6 +181,40 @@ Login is an unauthenticated `POST` with JSON; `/me` is a `GET` with the session 
 
 For browser clients, send `Content-Type: application/json`, include the session cookie (`credentials: 'include'` / Axios `withCredentials: true`), and use the configured frontend origin. The updated response has the same safe shape as `GET /api/auth/me`; after clearing `lastName`, that property is omitted. An unauthenticated request returns `401 UNAUTHENTICATED`; an unapproved supplied origin returns `403 ORIGIN_NOT_ALLOWED`.
 
+### Immediate account deletion (KAN-72)
+
+| Endpoint | Success | Errors |
+| --- | --- | --- |
+| `POST /api/auth/account-deletion` | `200` with `deletionCompleted: true`; clears the current session cookie | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS`, `403 ORIGIN_NOT_ALLOWED` / `RECENT_AUTHENTICATION_REQUIRED` / `HOUSEHOLD_OWNER_REQUIRED` / `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, `429 ACCOUNT_DELETION_RATE_LIMITED`, `500 ACCOUNT_DELETION_FAILED` |
+
+This immediate-deletion endpoint is for the current development/testing release and requires the authenticated session; it never accepts a target user ID. Include the session cookie and an authorized `Origin`. Email/password accounts must provide their current password. Google-only accounts must have signed in within the previous five minutes; otherwise sign in again. The existing `scope` (`account` or `household`) and predefined `reason` fields remain accepted for request compatibility. Only an owner may choose household scope; reasons are `not_using_service`, `privacy_concerns`, `technical_issues`, `too_many_notifications`, and `other`. The reason is validated but is not retained.
+
+```json
+{
+  "confirmDeletion": true,
+  "scope": "account",
+  "reason": "not_using_service",
+  "currentPassword": "<current password for an email/password account>"
+}
+```
+
+```json
+{
+  "data": {
+    "deletionCompleted": true,
+    "alreadyDeleted": false
+  }
+}
+```
+
+Deletion runs transactionally. It removes the user (freeing the unique email for a new registration), the user's verification/password-reset tokens, MongoDB sessions, Gmail/Calendar connection records, summary preferences, memberships, and invitations they created. It does not revoke tokens or delete anything from the external Google account. An owner’s household, family members, invitations, and memberships are removed only if no other adult has an accepted membership. A co-parent account is rejected with `403 COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`; an owner with an accepted co-parent is rejected with `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, with no account or shared data removed. A missing account on a retry is treated as already deleted. The former `GET /api/auth/account-deletion` request-status endpoint has been removed; there is no persisted deletion status after completion.
+
+The development/test deletion is active-database cleanup only. It does not erase database backups or define production retention. MongoDB transactions require a replica set or Atlas. Do not use this endpoint against production or personal accounts.
+
+**Frontend handoff for Ibrahim:** present an explicit confirmation and current-password field for email/password users; require recent sign-in for Google-only users. Send the validated request to `POST /api/auth/account-deletion` with credentials and authorized `Origin`. Show completion only after a `200` response with `deletionCompleted: true`; sign the user out locally. Handle `RECENT_AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, and `SHARED_HOUSEHOLD_DELETION_BLOCKED`. Do not show or poll a deletion-status endpoint.
+
+The proposed 30-day account erasure and 90-day backup expiry remain separate client retention-policy decisions; this development/testing endpoint does not claim backup erasure.
+
 Sessions use a MongoDB-backed `sessions` collection and expire after 24 hours. The `parentsos.sid` cookie is HttpOnly, host-only, and Secure/SameSite=None in production; local HTTP uses a non-Secure SameSite=Lax cookie. CORS allows only `FRONTEND_ORIGIN` and credentialed requests. Browser clients must send credentials (for example, `fetch(..., { credentials: 'include' })` or Axios `withCredentials: true`); Postman keeps the cookie automatically.
 
 Cross-site cookies may still be blocked by browser third-party-cookie policies when a Netlify frontend and separately hosted API use different sites. Both deployments must use HTTPS in production. The simplest reliable topology is a same-site custom domain for frontend and API, or a same-origin reverse proxy that forwards `/api` to the backend. No proxy or deployment configuration is implemented here. Vitest tests mock the session store and do not verify browser cookie policy; the KAN-66 Newman scenarios exercise profile persistence against an isolated local MongoDB database.
@@ -208,7 +242,7 @@ For a new account, all three confirmations must be `true`; the server records th
 
 Google identities are never linked to an existing account solely because the verified emails match. A conflicting user must sign in with their existing method; safe account linking remains a product decision and is not implemented. Email/password login, Gmail OAuth, and Calendar OAuth remain separate.
 
-**Google Cloud setup:** use an OAuth 2.0 **Web application** client. Add every exact frontend origin under **Authorized JavaScript origins**—for this Railway deployment, add `https://psos-production.up.railway.app` (origin only, no `/register` path), and add any custom production domain separately. A Google Identity Services `origin is not allowed` error means this Cloud Console allowlist is missing the page's current origin; redeploying frontend code will not fix it. Set the same client ID as `GOOGLE_OAUTH_CLIENT_ID` in the backend's private environment; do not put the client secret in frontend code or Postman. For an External consent screen in Testing mode, add the development Google account as a test user. Identity sign-in requests only `openid`, `email`, and `profile`; it does not need Gmail/Calendar scopes. Gmail and Calendar continue using their separately configured callback URLs.
+**Google Cloud setup:** use an OAuth 2.0 **Web application** client. Add the exact frontend origins (for local development, `http://localhost:3000`) under **Authorized JavaScript origins**. Set the same client ID as `GOOGLE_OAUTH_CLIENT_ID` in the backend's private `.env`; do not put the client secret in frontend code or Postman. For an External consent screen in Testing mode, add the development Google account as a test user. Identity sign-in requests only `openid`, `email`, and `profile`; it does not need Gmail/Calendar scopes. Gmail and Calendar continue using their separately configured callback URLs.
 
 **Manual verification:** obtain a fresh `credential` from the Google Identity Services callback on an approved frontend origin; never put it in source control, the shared collection, chat, or logs. Set `googleSignInCredential` only in a private local Postman environment and set `baseUrl`/`frontendOrigin` to the local values. In **Authentication → Google Sign-In**, send **Sign In or Register with Google** first, then **Sign In Returning Google User**; the second request reuses the same credential and expects `isNewUser: false`. **Reject Invalid Google Credential** requires no setup. To verify the no-auto-link rule, use a Google identity whose verified email belongs to an existing email/password account; the endpoint must return `409` without creating or changing an account. No live Google account test is part of automated verification.
 
@@ -390,7 +424,7 @@ Google configuration is validated only when that provider is used, so missing cr
 1. In [Google Cloud Console](https://console.cloud.google.com/), select project `parentsos-515017` and confirm both the Gmail API and Google Calendar API are enabled.
 2. Open **Google Auth Platform > Branding** and configure the app name and support details. Under **Audience**, choose **External** and keep the app in **Testing** while developing.
 3. Under **Audience > Test users**, add the designated Gmail test account that will complete the consent flow.
-4. Under **Data Access**, add `https://www.googleapis.com/auth/gmail.readonly` for Gmail, plus these Calendar read/identity scopes for Calendar: `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, `https://www.googleapis.com/auth/calendar.events.readonly`, and `https://www.googleapis.com/auth/userinfo.email`. The app requests no Calendar write scope.
+4. Under **Data Access**, add `https://www.googleapis.com/auth/gmail.readonly` for Gmail, plus these Calendar scopes: `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, `https://www.googleapis.com/auth/calendar.events.readonly`, `https://www.googleapis.com/auth/calendar.events`, and `https://www.googleapis.com/auth/userinfo.email`. The Calendar write scope is requested only after an authenticated user explicitly starts the separate write-authorization flow.
 5. Under **Clients**, create an **OAuth client ID** of type **Web application**. Add both exact backend callback URLs to **Authorized redirect URIs**: `http://localhost:4000/api/integrations/gmail/callback` and `http://localhost:4000/api/integrations/calendar/callback`. Use their registered HTTPS equivalents in deployment. No browser-origin client or JavaScript secret is needed.
 6. Put the client ID, secret, both callback URLs, and generated encryption key in local `.env`. Never paste secrets into chat or commit them. Restart the backend after changing the environment.
 
@@ -784,28 +818,126 @@ Frontend handoff: use `account.displayName` for the welcome section; render the 
 
 ## Google Calendar connection
 
-Calendar is optional and is authorized independently from Gmail, even when both use the same Google account. Calendar connections and selected calendar IDs are stored separately from Gmail, owned by the authenticated ParentSOS `User`, and use the shared encrypted-token utility. Calendar authorization requests only `calendar.calendarlist.readonly`, `calendar.events.readonly`, and `userinfo.email` (to identify the connected account). No write scopes are requested. Incremental authorization preserves prior Google grants; Calendar callback handling never updates the Gmail connection or its tokens. Calendar selection controls read access for ParentSOS; it does not create or modify any calendar event.
+Calendar is optional and is authorized independently from Gmail, even when both use the same Google account. Calendar connections and selected calendar IDs are stored separately from Gmail, owned by the authenticated ParentSOS `User`, and use the shared encrypted-token utility. Initial Calendar authorization requests only `calendar.calendarlist.readonly`, `calendar.events.readonly`, and `userinfo.email` (to identify the connected account). It does not grant event writing. A connected user must explicitly request the additional `calendar.events` scope through the write-authorization endpoint; Google consent is incremental and existing connections are never upgraded automatically. Granted scopes are stored with the Calendar connection, while access and refresh tokens remain encrypted. Reauthorization updates only the same owned connection and preserves its selected calendars and stored refresh token when Google does not return a replacement. Gmail connections and credentials are not modified.
 
 All endpoints require the authenticated ParentSOS session cookie (`parentsos.sid`) except the Google callback, which also requires that same session and its Calendar-specific, short-lived, single-use state.
 
 | Method and path | Success | Errors |
 | --- | --- | --- |
 | `GET /api/integrations/calendar/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
-| `GET /api/integrations/calendar/callback` | `200` with safe `data.connection` metadata | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/calendar/connections/:id/authorize-write` | `302` to explicit incremental Google consent for `calendar.events` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED` / `CALENDAR_WRITE_ALREADY_AUTHORIZED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
+| `GET /api/integrations/calendar/callback` | `200` with safe `data.connection` metadata | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED` / `CALENDAR_WRITE_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `403 CALENDAR_WRITE_SCOPE_MISSING`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections` | `200` with connection summaries and selected IDs | `401 UNAUTHENTICATED`, `500 CALENDAR_CONNECTIONS_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/calendars` | `200` with available calendar `id`, `summary`, `primary`, `timeZone`, and `accessRole` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDARS_LIST_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections/:id/selected-calendars` | `200` with `{ "data": { "calendarIds": ["primary"] } }` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_SELECTION_FAILED` |
 | `PUT /api/integrations/calendar/connections/:id/selected-calendars` | `200` with saved `calendarIds`; body is `{"calendarIds":["primary"]}` | `400 CALENDAR_SELECTION_INVALID`, `400 CALENDAR_NOT_AVAILABLE`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `500 CALENDAR_SELECTION_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/events?calendarId=primary&maxResults=10` | `200` with one bounded page of events and optional `nextPageToken` | `400 CALENDAR_EVENTS_INVALID` or `CALENDAR_PAGE_TOKEN_INVALID`, `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND` or `CALENDAR_NOT_SELECTED`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENTS_FAILED` |
+| `POST /api/integrations/calendar/connections/:id/events` | `201` with safe `data.event` details | `400 CALENDAR_EVENT_INVALID`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED` / `CALENDAR_WRITE_AUTHORIZATION_REQUIRED` / `CALENDAR_NOT_EDITABLE`, `404 CALENDAR_CONNECTION_NOT_FOUND` / `CALENDAR_NOT_SELECTED` / `CALENDAR_NOT_AVAILABLE`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENT_CREATE_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `PATCH /api/integrations/calendar/connections/:id/events/:eventId` | `200` with safe updated `data.event` details | `400 CALENDAR_EVENT_ID_REQUIRED` / `CALENDAR_EVENT_ID_INVALID` / `CALENDAR_EVENT_INVALID` / `CALENDAR_EVENT_TIME_INVALID`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED` / `CALENDAR_WRITE_AUTHORIZATION_REQUIRED` / `CALENDAR_NOT_EDITABLE`, `404 CALENDAR_CONNECTION_NOT_FOUND` / `CALENDAR_NOT_SELECTED` / `CALENDAR_NOT_AVAILABLE` / `CALENDAR_EVENT_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDAR_EVENT_UPDATE_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `DELETE /api/integrations/calendar/connections/:id/events/:eventId?calendarId=primary` | `204` with no response body | `400 CALENDAR_EVENT_ID_INVALID` / `CALENDAR_EVENT_INVALID`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED` / `CALENDAR_WRITE_AUTHORIZATION_REQUIRED` / `CALENDAR_NOT_EDITABLE`, `404 CALENDAR_CONNECTION_NOT_FOUND` / `CALENDAR_NOT_SELECTED` / `CALENDAR_NOT_AVAILABLE` / `CALENDAR_EVENT_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED` / `CALENDAR_RECURRING_SERIES_DELETE_NOT_ALLOWED`, `502 CALENDAR_EVENT_DELETE_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `DELETE /api/integrations/calendar/connections/:id` | `204`; deletes only the local Calendar connection | `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_DISCONNECT_FAILED` |
 
 `calendarIds` must be available to that Google account; an empty array clears the selection. Events may be requested only from a selected calendar. `maxResults` is the page size: it defaults to 10 and accepts integers from 1 to 100. `timeMin` and `timeMax` are optional RFC3339 date-times; `timeMin` defaults to now and `timeMax`, when provided, must be later. `nextPageToken` is returned only when Google has another page; send it as `pageToken` with the same calendar, page size, and date range to continue. An invalid provider continuation token returns `400 CALENDAR_PAGE_TOKEN_INVALID`, so clients should restart at the first page. Existing consumers can continue reading `data.events` and ignore the optional token.
 
 The API requests chronological start-time ordering and expands recurring events into instances. The response includes only event ID, summary, status, and start/end date/time fields; descriptions, locations, attendees, and full event bodies are neither returned nor stored. Each request is bounded to at most 100 events; clients must paginate rather than request an unlimited result set.
 
+### Calendar event creation and update
+
+Before creating or updating events, an authenticated user must explicitly authorize the additional `https://www.googleapis.com/auth/calendar.events` scope. From the same signed-in browser session used to connect Calendar, navigate to `GET /api/integrations/calendar/connections/:id/authorize-write` (replace `:id` with the user's connection ID). Google displays the additional consent; the existing Calendar callback validates the session-bound state and only records the grant if Google returns the new scope. If consent is declined, the existing read-only connection remains usable and write endpoints return `403 CALENDAR_WRITE_AUTHORIZATION_REQUIRED`. Existing connections are not silently upgraded; records created before scope tracking default to `canWriteEvents: false` and need this explicit authorization. If a connection is `reconnect_required`, first reconnect it through the normal `/api/integrations/calendar/authorize` flow, then grant write access. The connection summary exposes `canWriteEvents`; it is `false` until the user completes this flow.
+
+Both write endpoints require the authenticated session cookie and an authorized `Origin`. The request must specify a calendar ID that is already selected on that owned connection. Before each write the API verifies the stored write grant and retrieves the calendar's current `accessRole`; only `writer` and `owner` roles are accepted. Readers and free/busy-only users cannot write, even if the calendar was previously selected. The API never accepts attendees and always asks Google not to send updates/invitations (`sendUpdates: "none"`).
+
+Create a timed event with `POST /api/integrations/calendar/connections/:id/events`:
+
+```json
+{
+  "calendarId": "primary",
+  "title": "School Parent Meeting",
+  "start": "2026-12-18T10:00:00-05:00",
+  "end": "2026-12-18T11:00:00-05:00",
+  "timeZone": "America/Toronto",
+  "description": "Meeting with school teacher",
+  "location": "School Office"
+}
+```
+
+`calendarId`, `title`, RFC3339 offset date-times `start`/`end`, and an IANA `timeZone` are required. The end must be later than the start. Description and location are optional. Success is `201` with safe details such as:
+
+```json
+{
+  "data": {
+    "event": {
+      "id": "google-event-id",
+      "summary": "School Parent Meeting",
+      "htmlLink": "https://calendar.google.com/calendar/event?eid=...",
+      "status": "confirmed",
+      "start": {
+        "dateTime": "2026-12-18T10:00:00-05:00",
+        "timeZone": "America/Toronto"
+      },
+      "end": {
+        "dateTime": "2026-12-18T11:00:00-05:00",
+        "timeZone": "America/Toronto"
+      },
+      "description": "Meeting with school teacher",
+      "location": "School Office"
+    }
+  }
+}
+```
+
+Google attendee data and tokens are never returned.
+
+Update an existing event with `PATCH /api/integrations/calendar/connections/:id/events/:eventId`. `calendarId` is required in the body and must remain selected; supply only allowed fields to change:
+
+```json
+{
+  "calendarId": "primary",
+  "title": "School Parent Meeting - Rescheduled",
+  "start": "2026-12-18T14:00:00-05:00",
+  "end": "2026-12-18T15:00:00-05:00",
+  "timeZone": "America/Toronto"
+}
+```
+
+Allowed update fields are `title`, `start`, `end`, `timeZone`, `description`, and `location`; unknown fields (including attendees) are rejected. At least one event field must be provided. If only one time endpoint changes, the API reads the existing timed event and confirms the effective start remains earlier than the end before patching only the supplied fields. Nonexistent events return `404 CALENDAR_EVENT_NOT_FOUND`; unsupported all-day time-range updates return `400 CALENDAR_EVENT_TIME_INVALID`. Updates preserve unrelated event properties and never delete events. Success returns `200` with the same safe `data.event` shape as creation.
+
+Troubleshooting: `403 CALENDAR_WRITE_AUTHORIZATION_REQUIRED` means the connection has not completed incremental consent; `403 CALENDAR_NOT_EDITABLE` means the current Google `accessRole` is not `writer` or `owner`; `403 CALENDAR_WRITE_SCOPE_MISSING` from the OAuth callback means Google did not grant the requested scope. Confirm the scope is listed under Google Auth Platform **Data Access**, start the browser authorization again, and accept the additional Calendar permission. Never paste authorization codes, tokens, or secrets into Postman variables or logs.
+
+### Calendar event deletion (KAN-71)
+
+Delete one event with `DELETE /api/integrations/calendar/connections/:id/events/:eventId?calendarId=<selected-calendar-id>`. The `calendarId` query parameter is required; the connection must belong to the authenticated user, the calendar must be selected and currently writable, and the stored `calendar.events` grant must be present. The route requires the authenticated session cookie and an authorized `Origin`. Success returns `204 No Content`; no event or OAuth details are returned. Invalid event IDs return `400 CALENDAR_EVENT_ID_INVALID`, a missing/invalid calendar ID returns `400 CALENDAR_EVENT_INVALID`, a missing event returns `404 CALENDAR_EVENT_NOT_FOUND`, and provider failures return `502 CALENDAR_EVENT_DELETE_FAILED`. Missing write consent and lost edit access use the same errors as event creation/update. Expired credentials mark the connection `reconnect_required` and return `409 CALENDAR_RECONNECT_REQUIRED`.
+
+The endpoint first verifies the target event and refuses to delete a recurring-series master (`409 CALENDAR_RECURRING_SERIES_DELETE_NOT_ALLOWED`). A single occurrence may be deleted by its own occurrence event ID. The API accepts only one event ID and never performs bulk or automatic deletion. Frontend callers should obtain the connection and selected calendar from the existing connection/selection APIs, use the event ID returned when an event is created/read, and invoke DELETE only after an explicit user action or approval. No frontend or Suggested Actions workflow is included.
+
 Calendar disconnect intentionally removes only the local Calendar connection and does **not** call Google's token revocation endpoint, because revocation can remove a shared Gmail grant for the same Google account. To revoke the Google app's overall grant, use the Google Account security settings; that can also affect Gmail.
 
 For browser verification, use the local helper and select **Google Calendar**, complete Google consent, then open the connections endpoint above. For existing connection checks, log in in Postman and run **Google Calendar Integration → List Calendar Connections → List Available Calendars → Get Selected Calendars → List Upcoming Events**. For KAN-65 pagination, use **KAN-65 - Calendar Event Pagination** in this order: **List Calendar Connections - KAN-65 setup → Get Selected Calendars - KAN-65 setup → Get Calendar Events - First Page → Get Calendar Events - Next Page**. The first two requests populate the existing collection variables; the first-page request sets a 90-day date range and captures the continuation token. If Google returns no next-page token, the next-page request is skipped. Ensure the signed-in development account has a connected Calendar and at least one selected calendar. OAuth consent remains browser-only; Postman uses its own session cookie. Calendar access can become `reconnect_required` after expired/revoked authorization. Real provider access, MongoDB persistence, and browser behavior remain manual checks when credentials are configured.
+
+For **KAN-70** manual verification, use a dedicated calendar named `ParentSOS KAN-70 Test Calendar`, grant the connected Google account `writer` or `owner`, and select it for that Calendar connection. Complete incremental write consent in the same authenticated browser session by visiting `http://localhost:4000/api/integrations/calendar/connections/<connection-id>/authorize-write`; do not attempt OAuth through Postman because callback state is bound to the browser session. Then run **KAN-70 - Calendar Event Create and Update** in order: **List Calendar Connections with Write Access → List Available Test Calendars → Get Selected Test Calendar → Create Test Calendar Event → Update Test Calendar Event**. The collection automatically captures the connection ID, requires exactly one available calendar with the dedicated name and an editor role, confirms it is selected before writing, captures the created event ID, then changes only its title. No private-environment calendar ID or other test-only value is required. The collection variables are a Postman convenience only; normal API clients supply their own connection/calendar/event IDs and do not depend on Postman scripts. Never run these write requests against a personal or production calendar.
+
+For **KAN-71** Postman verification, first run the KAN-70 folder through **Update Test Calendar Event** so it captures the dedicated test connection, selected test calendar, and event ID it created. Then run **KAN-71 - Calendar Event Deletion → Delete KAN-70 Test Event**. This request is guarded by those captured KAN-70 collection variables and deletes only that test event; it does not search for or delete other events. Use only the dedicated `ParentSOS KAN-70 Test Calendar`.
+
+For **KAN-72** Postman verification, point `MONGODB_URI` at an isolated local replica-set database (never a shared or production database). Use only a disposable synthetic account. In a private local environment set `kan72DisposableAccountConfirmed=true`, `kan72DeletionConfirmed=true`, `kan72TestEmail`, `kan72TestPassword`, `kan72VerificationToken`, and `kan72OldResetToken`. Run **KAN-72 - Immediate Account Deletion Test Sequence** in order: register, pause to provide the first verification token, verify, log in, create a disposable household and family member, request a password-reset token, pause to provide that token, delete, confirm the old session is invalid, reject old credentials and reset token, register again with the same email/password, replace the verification-token variable with the new token and verify, log in, confirm no household exists, create a fresh household, then confirm no old family members were inherited. Obtain reset/verification tokens only from the isolated test inbox or local development tooling; keep them private and never save them in the collection. This sequence physically deletes its synthetic account and household; never run it against production, personal, or shared-household accounts.
+
+KAN-65 manual verification note: the user reports that the first and next page Postman requests returned `200 OK` with real Google events. The broader MongoDB persistence-across-restarts and browser-behavior checks remain unverified here.
+
+### Frontend handoff for Ibrahim (KAN-70)
+
+Calendar state is stored on the user's MongoDB-backed Calendar connection, not in the login session. The connection stores selected calendar IDs and granted OAuth scopes; access and refresh tokens are encrypted at rest and excluded from normal responses. This state survives logins and backend restarts when the same MongoDB database and encryption configuration are used. The existing automated tests mock persistence, so they do not independently verify a live database restart.
+
+Use the authenticated ParentSOS session cookie (`parentsos.sid`) for every API call. Browser `fetch` calls must include credentials; mutation requests must also send an authorized `Origin`. Do not store or send Google access/refresh tokens from the frontend.
+
+1. **Check readiness:** `GET /api/integrations/calendar/connections` returns `data.connections`, each with `id`, `email`, `status`, `selectedCalendarIds`, and `canWriteEvents`. A usable write connection has `status: "connected"` and `canWriteEvents: true`.
+2. **Authorize once, only after an explicit user action:** if no Calendar connection exists, navigate the signed-in browser to `GET /api/integrations/calendar/authorize`. If its status is `reconnect_required`, use this same route to reconnect. To enable writes, explicitly direct the user to `GET /api/integrations/calendar/connections/:id/authorize-write`; Google asks for the incremental `calendar.events` scope. Both flows must use the same signed-in browser session. Refresh the connections list after the callback. Do not initiate consent on every page load.
+3. **Select an editable calendar:** `GET /api/integrations/calendar/connections/:id/calendars` lists available calendars and their `accessRole`. Let the user choose one and save it with `PUT /api/integrations/calendar/connections/:id/selected-calendars`, body `{"calendarIds":["<calendar-id>"]}`. Read back with `GET /api/integrations/calendar/connections/:id/selected-calendars` if needed; a calendar must be selected and Google must report `writer` or `owner` when a write is attempted.
+4. **Create or update only from an explicit user action/approval:** create with `POST /api/integrations/calendar/connections/:id/events`, including `calendarId`, `title`, offset-bearing `start`/`end`, and IANA `timeZone`; optionally include `description` and `location`. Update with `PATCH /api/integrations/calendar/connections/:id/events/:eventId`, including `calendarId` and only the allowed fields to change. Success returns `data.event` with safe fields such as `id`, `summary`, `htmlLink`, `status`, `start`, `end`, `description`, and `location`. The API does not expose attendees or OAuth tokens.
+
+Recover by error code: `409 CALENDAR_RECONNECT_REQUIRED` → reconnect; `403 CALENDAR_WRITE_AUTHORIZATION_REQUIRED` → initiate the explicit write-consent flow; `403 CALENDAR_NOT_EDITABLE` → have the user choose an editable calendar; `404 CALENDAR_NOT_SELECTED` → select the calendar on that connection. A declined write-consent flow leaves read-only Calendar access usable. See the endpoint table above for full request and response status codes.
+
+For KAN-71 deletion, use the same authenticated session, selected writable connection, and calendar ID as the create/update APIs. Send the one event ID to delete in the URL and `calendarId` in the query string; a `204` response has no JSON body. Treat `CALENDAR_RECURRING_SERIES_DELETE_NOT_ALLOWED` as a user-facing restriction and do not retry using the series master ID.
+
+**Frontend handoff for Ibrahim (KAN-72):** submit the existing account-deletion request only after explicit user confirmation and required reauthentication. A successful response means active-database deletion completed and the session cookie was cleared. The endpoint refuses co-parent accounts and owners with another accepted household adult; it never deletes another adult’s account. Do not present backup erasure as part of this development/testing behavior.
 
 **Frontend handoff for Ibrahim (KAN-65):** continue requesting selected calendars only. Fetch page one with `calendarId`, `maxResults` (1–100), and optional RFC3339 `timeMin`/`timeMax`; append `data.events` and request subsequent pages with `data.nextPageToken` as `pageToken`, preserving the same filters. Stop when `nextPageToken` is absent; on `400 CALENDAR_PAGE_TOKEN_INVALID`, restart at page one. The response remains `{ data: { events, nextPageToken? } }`; event fields and read-only access are unchanged.
 
@@ -824,7 +956,7 @@ For browser verification, use the local helper and select **Google Calendar**, c
 
 ## Current milestone
 
-The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password and Google Identity Services sign-in with MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only connection/selection APIs are implemented. Live Google sign-in, provider access, MongoDB credential persistence, and Postman verification remain manual tests requiring configured Google credentials. Calendar write access, background synchronization, and email-body processing are not implemented.
+The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password and Google Identity Services sign-in with MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only retrieval plus explicitly authorized event create/update APIs are implemented. KAN-70 event creation and updating were manually verified live through Postman per the user; Google sign-in, other provider flows, and credential persistence across logins/backend restarts remain pending manual verification. KAN-71 single-event Calendar deletion and KAN-72 immediate active-database deletion for eligible isolated accounts are implemented; deletion remains blocked for co-parent accounts and owners with another accepted adult. Backup erasure, background synchronization, and email-body processing are not implemented.
 
 ## Approved architecture
 

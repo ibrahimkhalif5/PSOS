@@ -9,7 +9,12 @@ const {
   updateOneMock,
   deleteOneMock,
   calendarListMock,
+  calendarListGetMock,
   eventsListMock,
+  eventsInsertMock,
+  eventsGetMock,
+  eventsPatchMock,
+  eventsDeleteMock,
   setCredentialsMock,
   gmailDeleteMock
 } = vi.hoisted(() => ({
@@ -19,7 +24,12 @@ const {
   updateOneMock: vi.fn(),
   deleteOneMock: vi.fn(),
   calendarListMock: vi.fn(),
+  calendarListGetMock: vi.fn(),
   eventsListMock: vi.fn(),
+  eventsInsertMock: vi.fn(),
+  eventsGetMock: vi.fn(),
+  eventsPatchMock: vi.fn(),
+  eventsDeleteMock: vi.fn(),
   setCredentialsMock: vi.fn(),
   gmailDeleteMock: vi.fn()
 }));
@@ -56,19 +66,33 @@ vi.mock('googleapis', () => ({
       }
     },
     calendar: () => ({
-      calendarList: { list: calendarListMock },
-      events: { list: eventsListMock }
+      calendarList: {
+        list: calendarListMock,
+        get: calendarListGetMock
+      },
+      events: {
+        list: eventsListMock,
+        insert: eventsInsertMock,
+        get: eventsGetMock,
+        patch: eventsPatchMock,
+        delete: eventsDeleteMock
+      }
     })
   }
 }));
 
+import { calendarEventsWriteScope } from './calendarScopes.js';
 import {
+  createCalendarEvent,
+  deleteCalendarEvent,
   disconnectCalendarConnection,
+  getCalendarWriteAuthorizationStatus,
   getAvailableCalendars,
   getSelectedCalendarIds,
   getUpcomingCalendarEvents,
   listCalendarConnections,
   saveCalendarAuthorization,
+  updateCalendarEvent,
   updateSelectedCalendarIds
 } from './calendarConnections.js';
 
@@ -85,6 +109,7 @@ function storedConnection(overrides: Record<string, unknown> = {}) {
     encryptedAccessToken: encryptGoogleOAuthToken('calendar-access', key),
     encryptedRefreshToken: encryptGoogleOAuthToken('calendar-refresh', key),
     accessTokenExpiresAt: new Date(),
+    grantedScopes: [calendarEventsWriteScope],
     selectedCalendarIds: ['primary'],
     status: 'connected',
     createdAt: new Date(),
@@ -113,6 +138,16 @@ function availableCalendars() {
 beforeEach(() => {
   vi.clearAllMocks();
   calendarListMock.mockResolvedValue(availableCalendars());
+  calendarListGetMock.mockResolvedValue({
+    data: { id: 'primary', accessRole: 'writer' }
+  });
+  eventsGetMock.mockResolvedValue({
+    data: {
+      id: 'event-1',
+      start: { dateTime: '2026-12-18T10:00:00-05:00' },
+      end: { dateTime: '2026-12-18T11:00:00-05:00' }
+    }
+  });
 });
 
 describe('Calendar connection storage and access', () => {
@@ -151,15 +186,103 @@ describe('Calendar connection storage and access', () => {
 
     expect(findMock).toHaveBeenCalledWith({ user: new Types.ObjectId(ownerId) });
     expect(select).toHaveBeenCalledWith(
-      'email status selectedCalendarIds createdAt updatedAt'
+      'email status selectedCalendarIds grantedScopes createdAt updatedAt'
     );
     expect(result[0]).toMatchObject({
       id: connectionId,
       email: 'parent@example.com',
       selectedCalendarIds: ['primary'],
-      status: 'connected'
+      status: 'connected',
+      canWriteEvents: true
     });
+
     expect(JSON.stringify(result)).not.toContain('calendar-access');
+  });
+
+  it('stores the exact OAuth scopes and reports whether event writing is enabled', async () => {
+    findOneAndUpdateMock.mockResolvedValue({
+      _id: new Types.ObjectId(connectionId),
+      email: 'parent@example.com',
+      status: 'connected',
+      selectedCalendarIds: ['primary'],
+      grantedScopes: [
+        'https://www.googleapis.com/auth/calendar.events.readonly',
+        calendarEventsWriteScope
+      ],
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    await saveCalendarAuthorization(ownerId, 'parent@example.com', {
+      access_token: 'new-calendar-access',
+      refresh_token: 'new-calendar-refresh',
+      scope: `https://www.googleapis.com/auth/calendar.events.readonly ${calendarEventsWriteScope}`
+    });
+
+    const [, update] = findOneAndUpdateMock.mock.calls[0];
+    expect(update.$set.grantedScopes).toEqual([
+      'https://www.googleapis.com/auth/calendar.events.readonly',
+      calendarEventsWriteScope
+    ]);
+  });
+
+  it('never upserts a new connection during write-scope reauthorization', async () => {
+    findOneAndUpdateMock.mockResolvedValue(null);
+
+    await expect(
+      saveCalendarAuthorization(
+        ownerId,
+        'different-google-account@example.com',
+        {
+          access_token: 'new-calendar-access',
+          scope: calendarEventsWriteScope
+        },
+        { expectedConnectionId: connectionId }
+      )
+    ).resolves.toBeNull();
+
+    const [filter, , options] = findOneAndUpdateMock.mock.calls[0];
+    expect(filter).toEqual({
+      user: new Types.ObjectId(ownerId),
+      email: 'different-google-account@example.com',
+      _id: new Types.ObjectId(connectionId)
+    });
+    expect(options).not.toHaveProperty('upsert');
+  });
+
+  it('requires explicit write authorization and connection ownership', async () => {
+    const select = vi.fn().mockReturnThis();
+    const lean = vi.fn().mockReturnThis();
+    const exec = vi.fn().mockResolvedValue(
+      storedConnection({ grantedScopes: [] })
+    );
+    findOneMock.mockReturnValue({ select, lean, exec });
+
+    await expect(
+      getCalendarWriteAuthorizationStatus(ownerId, connectionId)
+    ).resolves.toEqual({
+      status: 'ok',
+      value: { email: 'parent@example.com' }
+    });
+
+    expect(findOneMock).toHaveBeenCalledWith({
+      _id: new Types.ObjectId(connectionId),
+      user: new Types.ObjectId(ownerId)
+    });
+    expect(select).toHaveBeenCalledWith('email status grantedScopes');
+  });
+
+  it('does not request write consent again after the scope is stored', async () => {
+    const select = vi.fn().mockReturnThis();
+    const lean = vi.fn().mockReturnThis();
+    const exec = vi.fn().mockResolvedValue(
+      storedConnection({ grantedScopes: [calendarEventsWriteScope] })
+    );
+    findOneMock.mockReturnValue({ select, lean, exec });
+
+    await expect(
+      getCalendarWriteAuthorizationStatus(ownerId, connectionId)
+    ).resolves.toEqual({ status: 'already-authorized' });
   });
 
   it('returns available calendars with safe display metadata', async () => {
@@ -467,6 +590,300 @@ describe('Calendar connection storage and access', () => {
       })
     ).resolves.toEqual({ status: 'not-found' });
     expect(eventsListMock).not.toHaveBeenCalled();
+  });
+
+  describe('Calendar event writes', () => {
+    const createInput = {
+      calendarId: 'primary',
+      title: 'School Parent Meeting',
+      start: '2026-12-18T10:00:00-05:00',
+      end: '2026-12-18T11:00:00-05:00',
+      timeZone: 'America/Toronto',
+      description: 'Meeting with school teacher',
+      location: 'School Office'
+    };
+
+    it('inserts a selected event with no attendees or invitation delivery', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsInsertMock.mockResolvedValue({
+        data: {
+          id: 'event-created',
+          summary: createInput.title,
+          htmlLink: 'https://calendar.google.test/event-created',
+          start: { dateTime: createInput.start, timeZone: createInput.timeZone },
+          end: { dateTime: createInput.end, timeZone: createInput.timeZone },
+          description: createInput.description,
+          location: createInput.location,
+          attendees: [{ email: 'must-not-be-returned@example.test' }]
+        }
+      });
+
+      const result = await createCalendarEvent(
+        ownerId,
+        connectionId,
+        createInput
+      );
+
+      expect(calendarListGetMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        fields: 'id,accessRole'
+      });
+      expect(eventsInsertMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        sendUpdates: 'none',
+        requestBody: {
+          summary: createInput.title,
+          start: { dateTime: createInput.start, timeZone: createInput.timeZone },
+          end: { dateTime: createInput.end, timeZone: createInput.timeZone },
+          description: createInput.description,
+          location: createInput.location
+        },
+        fields:
+          'id,summary,htmlLink,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),description,location'
+      });
+      expect(result).toMatchObject({
+        status: 'ok',
+        value: {
+          id: 'event-created',
+          summary: createInput.title,
+          htmlLink: 'https://calendar.google.test/event-created'
+        }
+      });
+      expect(JSON.stringify(result)).not.toContain('must-not-be-returned');
+    });
+
+    it('does not write without the new scope, selection, or editor role', async () => {
+      const noWriteScope = vi.fn().mockResolvedValue(
+        storedConnection({ grantedScopes: [] })
+      );
+      findOneMock.mockReturnValue({ select: noWriteScope });
+      await expect(
+        createCalendarEvent(ownerId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'write-authorization-required' });
+      expect(calendarListGetMock).not.toHaveBeenCalled();
+
+      const notSelected = vi.fn().mockResolvedValue(
+        storedConnection({ selectedCalendarIds: [] })
+      );
+      findOneMock.mockReturnValue({ select: notSelected });
+      await expect(
+        createCalendarEvent(ownerId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'calendar-not-selected' });
+
+      const ownerSelect = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select: ownerSelect });
+      calendarListGetMock.mockResolvedValueOnce({
+        data: { id: 'primary', accessRole: 'reader' }
+      });
+      await expect(
+        createCalendarEvent(ownerId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'calendar-not-editable' });
+      expect(eventsInsertMock).not.toHaveBeenCalled();
+    });
+
+    it('does not access another user’s connection and marks expired authorization', async () => {
+      const notOwned = vi.fn().mockResolvedValue(null);
+      findOneMock.mockReturnValue({ select: notOwned });
+      await expect(
+        createCalendarEvent(otherUserId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'not-found' });
+      expect(calendarListGetMock).not.toHaveBeenCalled();
+
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      calendarListGetMock.mockRejectedValueOnce({
+        response: { status: 401 }
+      });
+      updateOneMock.mockResolvedValue({ acknowledged: true });
+      await expect(
+        createCalendarEvent(ownerId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'reconnect-required' });
+      expect(updateOneMock).toHaveBeenCalledWith(
+        {
+          _id: new Types.ObjectId(connectionId),
+          user: new Types.ObjectId(ownerId)
+        },
+        { $set: { status: 'reconnect_required' } }
+      );
+    });
+
+    it('patches only supplied fields after checking an updated time range', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsPatchMock.mockResolvedValue({
+        data: {
+          id: 'event-1',
+          summary: 'Rescheduled',
+          start: {
+            dateTime: '2026-12-18T14:00:00-05:00',
+            timeZone: 'America/Toronto'
+          },
+          end: { dateTime: '2026-12-18T11:00:00-05:00' },
+          attendees: [{ email: 'must-not-be-returned@example.test' }]
+        }
+      });
+
+      const result = await updateCalendarEvent(
+        ownerId,
+        connectionId,
+        'event-1',
+        {
+          calendarId: 'primary',
+          title: 'Rescheduled',
+          start: '2026-12-18T10:30:00-05:00',
+          timeZone: 'America/Toronto'
+        }
+      );
+
+      expect(eventsGetMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        eventId: 'event-1',
+        fields: 'id,start(dateTime),end(dateTime)'
+      });
+      expect(eventsPatchMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        eventId: 'event-1',
+        requestBody: {
+          summary: 'Rescheduled',
+          start: {
+            dateTime: '2026-12-18T10:30:00-05:00',
+            timeZone: 'America/Toronto'
+          }
+        },
+        sendUpdates: 'none',
+        fields:
+          'id,summary,htmlLink,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),description,location'
+      });
+      expect(result).toMatchObject({
+        status: 'ok',
+        value: { id: 'event-1', summary: 'Rescheduled' }
+      });
+      expect(JSON.stringify(result)).not.toContain('must-not-be-returned');
+    });
+
+    it('rejects inconsistent partial time updates and reports missing events', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsGetMock.mockResolvedValueOnce({
+        data: {
+          start: { dateTime: '2026-12-18T10:00:00-05:00' },
+          end: { dateTime: '2026-12-18T11:00:00-05:00' }
+        }
+      });
+      await expect(
+        updateCalendarEvent(ownerId, connectionId, 'event-1', {
+          calendarId: 'primary',
+          start: '2026-12-18T12:00:00-05:00'
+        })
+      ).resolves.toEqual({ status: 'invalid-event-time' });
+      expect(eventsPatchMock).not.toHaveBeenCalled();
+
+      eventsGetMock.mockRejectedValueOnce({ response: { status: 404 } });
+      await expect(
+        updateCalendarEvent(ownerId, connectionId, 'missing-event', {
+          calendarId: 'primary',
+          start: '2026-12-18T10:30:00-05:00'
+        })
+      ).resolves.toEqual({ status: 'event-not-found' });
+    });
+
+    it('maps Google provider failures without exposing provider details', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsInsertMock.mockRejectedValue({
+        message: 'private calendar error',
+        response: { status: 503 }
+      });
+
+      await expect(
+        createCalendarEvent(ownerId, connectionId, createInput)
+      ).resolves.toEqual({ status: 'provider-failed' });
+    });
+
+    it('deletes only an explicit one-off event on an owned writable calendar', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsDeleteMock.mockResolvedValue({});
+
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'event-1', 'primary')
+      ).resolves.toEqual({ status: 'ok', value: undefined });
+
+      expect(eventsGetMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        eventId: 'event-1',
+        fields: 'id,recurrence,recurringEventId'
+      });
+      expect(eventsDeleteMock).toHaveBeenCalledWith({
+        calendarId: 'primary',
+        eventId: 'event-1',
+        sendUpdates: 'none'
+      });
+    });
+
+    it('rejects series deletion and does not delete missing or unauthorized events', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      eventsGetMock.mockResolvedValueOnce({
+        data: {
+          id: 'series-master',
+          recurrence: ['RRULE:FREQ=DAILY']
+        }
+      });
+
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'series-master', 'primary')
+      ).resolves.toEqual({ status: 'recurring-series' });
+      expect(eventsDeleteMock).not.toHaveBeenCalled();
+
+      eventsGetMock.mockRejectedValueOnce({ response: { status: 404 } });
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'missing-event', 'primary')
+      ).resolves.toEqual({ status: 'event-not-found' });
+
+      const noWriteScope = vi.fn().mockResolvedValue(
+        storedConnection({ grantedScopes: [] })
+      );
+      findOneMock.mockReturnValue({ select: noWriteScope });
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'event-1', 'primary')
+      ).resolves.toEqual({ status: 'write-authorization-required' });
+
+      const notOwned = vi.fn().mockResolvedValue(null);
+      findOneMock.mockReturnValue({ select: notOwned });
+      await expect(
+        deleteCalendarEvent(otherUserId, connectionId, 'event-1', 'primary')
+      ).resolves.toEqual({ status: 'not-found' });
+      expect(eventsDeleteMock).not.toHaveBeenCalled();
+    });
+
+    it('maps expired credentials and provider deletion failures safely', async () => {
+      const select = vi.fn().mockResolvedValue(storedConnection());
+      findOneMock.mockReturnValue({ select });
+      updateOneMock.mockResolvedValue({ acknowledged: true });
+      eventsGetMock.mockRejectedValueOnce({ response: { status: 401 } });
+
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'event-1', 'primary')
+      ).resolves.toEqual({ status: 'reconnect-required' });
+      expect(updateOneMock).toHaveBeenCalledWith(
+        {
+          _id: new Types.ObjectId(connectionId),
+          user: new Types.ObjectId(ownerId)
+        },
+        { $set: { status: 'reconnect_required' } }
+      );
+
+      eventsGetMock.mockResolvedValueOnce({ data: { id: 'event-1' } });
+      eventsDeleteMock.mockRejectedValueOnce({
+        message: 'private provider detail',
+        response: { status: 503 }
+      });
+      await expect(
+        deleteCalendarEvent(ownerId, connectionId, 'event-1', 'primary')
+      ).resolves.toEqual({ status: 'provider-failed' });
+    });
   });
 
   it('marks Calendar authorization for reconnection after provider rejection', async () => {

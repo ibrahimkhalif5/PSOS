@@ -1,16 +1,54 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? '' : 'http://localhost:4000')
-).replace(/\/$/, '')
+export function resolveApiBaseUrl(configuredBaseUrl, isDevelopment) {
+  const configured = configuredBaseUrl?.trim()
+  if (!configured) {
+    if (isDevelopment) return 'http://localhost:4000'
+    throw new Error(
+      'VITE_API_BASE_URL must be configured for production.'
+    )
+  }
+
+  let url
+  try {
+    url = new URL(configured)
+  } catch {
+    throw new Error('VITE_API_BASE_URL must be a valid backend origin.')
+  }
+
+  const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  const isAllowedProtocol =
+    url.protocol === 'https:' ||
+    (isDevelopment && localHost && url.protocol === 'http:')
+
+  if (
+    !isAllowedProtocol ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash ||
+    (!isDevelopment && localHost)
+  ) {
+    throw new Error(
+      'VITE_API_BASE_URL must be a safe HTTPS backend origin in production.'
+    )
+  }
+
+  return url.origin
+}
 
 export function apiUrl(path) {
-  return `${API_BASE_URL}${path}`
+  const apiBaseUrl = resolveApiBaseUrl(
+    import.meta.env.VITE_API_BASE_URL,
+    import.meta.env.DEV,
+  )
+  return `${apiBaseUrl}${path}`
 }
 
 export async function apiRequest(path, options = {}) {
+  const url = apiUrl(path)
   let response
   try {
-    response = await fetch(apiUrl(path), {
+    response = await fetch(url, {
       ...options,
       credentials: 'include',
       headers: {

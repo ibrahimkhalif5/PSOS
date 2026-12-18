@@ -321,7 +321,7 @@ export default function FamilyPage() {
     setAcceptanceError('')
     setAcceptanceCode('')
     if (!/^[A-Za-z0-9_-]{43}$/.test(invitationToken)) {
-      setAcceptanceError('This invitation link does not contain a valid invitation token.')
+      setAcceptanceError('This invitation link is incomplete. Ask the person who invited you to send it again.')
       return
     }
     setAcceptanceBusy(true)

@@ -82,3 +82,10 @@ export async function updateAccountProfile(input) {
   }
   return payload.data.user
 }
+
+export function requestAccountDeletion(input) {
+  return apiRequest('/api/auth/account-deletion', {
+    method: 'POST',
+    body: jsonBody(input),
+  })
+}

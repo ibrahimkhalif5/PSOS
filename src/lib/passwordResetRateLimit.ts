@@ -52,3 +52,8 @@ export const passwordResetRateLimiter = new FixedWindowRateLimiter(
   10,
   15 * 60 * 1_000
 );
+
+export const accountDeletionRateLimiter = new FixedWindowRateLimiter(
+  3,
+  60 * 60 * 1_000
+);
