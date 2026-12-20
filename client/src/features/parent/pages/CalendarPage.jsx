@@ -4,10 +4,10 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MapPin, P
 import { createCalendarEvent, deleteCalendarEvent, getCalendarEvents, getCalendarWriteAuthorizationUrl, getSelectedCalendarIds, listAvailableCalendars, listCalendarConnections, updateCalendarEvent } from '../services/calendarService'
 import { CalendarEventButton } from '../components/CalendarEventButton'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
-import { showError, showSuccess } from '../../../components/ui/notifications/toastService'
+import { showError, showSuccess, showWarning } from '../../../components/ui/notifications/toastService'
 import { createCalendarEventFormValues, getBrowserTimeZone, getCalendarApiErrorMessage, getCalendarPageState, getCalendarWritePermissionState, validateCalendarEventForm } from '../services/calendarEventForm'
 import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
-import { launchOAuthPopup } from '../../../services/oauthPopup'
+import { launchOAuthPopup } from '../services/oauthPopup'
 import {
   CALENDAR_DAY_END_HOUR,
   CALENDAR_HOUR_HEIGHT,
@@ -37,7 +37,7 @@ function errorMessage(error) {
   if (error.status === 409) return 'A Calendar connection needs to be reconnected before its events can be loaded.'
   if (error.status === 502) return 'Google Calendar could not be reached. Try again shortly.'
   if (error.status === 503) return 'Google Calendar is unavailable right now. Please try again later.'
-  return error.message || 'Calendar events could not be loaded.'
+  return 'Calendar events could not load. Check your connection and try again.'
 }
 
 function isSameDay(left, right) {
@@ -431,7 +431,9 @@ export default function CalendarPage() {
       verifyCompletion: async () => {
         const currentConnections = await listCalendarConnections()
         return Boolean(currentConnections.find(
-          (item) => item.id === connectionId && item.canWriteEvents,
+          (item) => item.id === connectionId &&
+            item.status === 'connected' &&
+            item.canWriteEvents,
         ))
       },
     })
@@ -454,11 +456,11 @@ export default function CalendarPage() {
       if (!mounted.current) return false
       setConnections(currentConnections)
       setCalendarOptions((current) => current.map((option) => {
-        const latest = currentConnections.find((connection) => connection.id === option.connectionId)
+        const latest = currentConnections.find((item) => item.id === option.connectionId)
         return latest ? { ...option, connection: latest } : option
       }))
-      const updated = currentConnections.find((connection) => connection.id === connectionId)
-      if (updated?.canWriteEvents) {
+      const updated = currentConnections.find((item) => item.id === connectionId)
+      if (updated?.status === 'connected' && updated.canWriteEvents) {
         setAuthorizationMessage('Event changes are enabled for this calendar account.')
         showSuccess('Calendar access updated', 'Event changes are now enabled.')
         return true
@@ -470,7 +472,11 @@ export default function CalendarPage() {
       if (outcome.status === 'failure') {
         const message = getOAuthCallbackFailureMessage('calendar', { code: outcome.code })
         setAuthorizationMessage(message)
-        showError('Calendar event access not enabled', message)
+        if (outcome.code?.endsWith('_AUTHORIZATION_CANCELLED')) {
+          showWarning('Calendar authorization cancelled', message)
+        } else {
+          showError('Calendar event access not enabled', message)
+        }
         return false
       }
       const popupClosed = outcome.status === 'closed'
@@ -781,6 +787,7 @@ export default function CalendarPage() {
         onAuthorizeWrite={authorizeCalendarWrites}
       />
       <ConfirmDialog
+        className="parent-glass-dialog"
         open={Boolean(eventPendingDeletion)}
         onOpenChange={(open) => { if (!open && !deletingEvent) setEventPendingDeletion(null) }}
         eyebrow="Delete calendar event"

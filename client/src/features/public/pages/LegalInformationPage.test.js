@@ -38,4 +38,22 @@ describe('public legal-page navigation', () => {
     expect(markup).toContain('href="/"')
     expect(markup).toContain('Back to Home')
   })
+
+  it('does not show an unapproved Terms date or a 30-day account-erasure promise', () => {
+    const terms = renderLegal('/terms-of-service', 'terms')
+    const privacy = renderLegal('/privacy-policy', 'privacy')
+
+    expect(terms).not.toContain('[date]')
+    expect(terms).not.toContain('Last updated:')
+    expect(terms).not.toContain('within 30 days')
+    expect(privacy).not.toContain('delete your account and family information within 30 days')
+    expect(privacy).not.toContain('November 26, 2026')
+    expect(privacy).toContain('We will respond within 30 days.')
+    expect(terms).toContain('co-parent access')
+    expect(privacy).toContain('Backup copies')
+    expect(terms).not.toContain('Microsoft Outlook')
+    expect(terms).toContain('does not currently analyze email message contents')
+    expect(privacy).not.toContain('Microsoft Outlook')
+    expect(privacy).toContain('does not send family-summary or marketing emails')
+  })
 })

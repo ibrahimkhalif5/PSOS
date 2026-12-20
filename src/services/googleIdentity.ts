@@ -67,6 +67,8 @@ export type GoogleIdentityResult =
       isNewUser: boolean;
     }
   | { status: 'configuration-missing' }
+  | { status: 'configuration-mismatch' }
+  | { status: 'verification-unavailable' }
   | { status: 'invalid-credential' }
   | { status: 'consent-required' }
   | { status: 'policy-configuration-missing' }
@@ -110,7 +112,6 @@ const defaultDependencies: GoogleIdentityDependencies = {
 
 function isValidClaims(
   claims: GoogleIdentityClaims | null,
-  audience: string,
   now: Date
 ): claims is GoogleIdentityClaims & {
   sub: string;
@@ -122,7 +123,6 @@ function isValidClaims(
   const validIssuer =
     claims.iss === 'accounts.google.com' ||
     claims.iss === 'https://accounts.google.com';
-  const validAudience = claims.aud === audience;
   const validSubject =
     typeof claims.sub === 'string' &&
     claims.sub.trim().length > 0 &&
@@ -137,7 +137,6 @@ function isValidClaims(
 
   return (
     validIssuer &&
-    validAudience &&
     validSubject &&
     validEmail &&
     claims.email_verified === true &&
@@ -199,12 +198,30 @@ export async function authenticateWithGoogle(
   let claims: GoogleIdentityClaims | null;
   try {
     claims = await dependencies.verifyCredential(input.credential, audience);
-  } catch {
+  } catch (error) {
+    const verificationError =
+      error instanceof Error ? error.message : '';
+    if (
+      verificationError ===
+      'Wrong recipient, payload audience != requiredAudience'
+    ) {
+      return { status: 'configuration-mismatch' };
+    }
+    if (
+      verificationError.startsWith(
+        'Failed to retrieve verification certificates:'
+      )
+    ) {
+      return { status: 'verification-unavailable' };
+    }
     return { status: 'invalid-credential' };
   }
 
+  if (claims && claims.aud !== audience) {
+    return { status: 'configuration-mismatch' };
+  }
   const now = dependencies.now();
-  if (!isValidClaims(claims, audience, now)) {
+  if (!isValidClaims(claims, now)) {
     return { status: 'invalid-credential' };
   }
 

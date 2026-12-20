@@ -19,7 +19,6 @@ export function ParentAuthCard({ eyebrow, title, description, children, layout =
         <p className="parent-auth-description">{description}</p>
         {children}
       </div>
-      {splitLayout && <aside className="parent-auth-visual" aria-hidden="true"><img src="/assets/parentsos-family-1.png" alt="" /></aside>}
     </section>
   )
 }

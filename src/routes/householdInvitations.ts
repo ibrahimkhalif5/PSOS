@@ -104,7 +104,8 @@ householdInvitationsRouter.post(
         return res.status(400).json({
           error: {
             code: 'SELF_INVITATION_NOT_ALLOWED',
-            message: 'You cannot invite your own account.'
+            message:
+              "You cannot invite yourself. Please enter another parent's email address."
           }
         });
       }

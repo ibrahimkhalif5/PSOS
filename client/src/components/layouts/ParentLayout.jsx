@@ -1,44 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, CalendarDays, ChevronDown, CircleUserRound, ClipboardCheck, Files, Home, LogOut, Mail, Menu, Settings, SlidersHorizontal, UsersRound, X } from 'lucide-react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Bell, CalendarDays, ChevronDown, ClipboardCheck, Files, Home, LogOut, Mail, Menu, Settings, ShieldCheck, SlidersHorizontal, Sparkles, UsersRound, X } from 'lucide-react'
 import { Logo } from '../common/Logo'
+import { LegalPolicyDialog, LegalPolicyTrigger } from '../legal/LegalPolicyDialog'
 import { getAuthenticatedAccount, logoutParent } from '../../features/auth/services/parentAuthService'
 import { showLoading, updateToast } from '../ui/notifications/toastService'
-import { getReturnNavigationState } from '../../services/navigationContext'
 
 const parentNavigationGroups = [
   {
-    id: 'family-space-navigation',
-    label: 'YOUR FAMILY SPACE',
-    items: [
-      [Home, 'Home', '/parent/dashboard'],
-      [CalendarDays, 'Calendar', '/parent/calendar'],
-      [ClipboardCheck, 'Action Center', '/parent/actions'],
-      [UsersRound, 'Household', '/parent/family'],
-      [Mail, 'Connected Accounts', '/parent/accounts'],
-      [Files, 'Documents & Forms', '/parent/documents'],
-    ],
+      id: 'family-space-navigation',
+      label: 'YOUR FAMILY SPACE',
+      items: [
+      [Home, 'Home', '/parent/dashboard', 'Your family dashboard and latest updates.'],
+      [CalendarDays, 'My Calendar', '/parent/calendar', 'View and manage your family’s upcoming events.'],
+      [ClipboardCheck, 'Shared Tasks', '/parent/actions', 'Find items shared with your household. This area is not available yet.'],
+      [UsersRound, 'My Family', '/parent/family', 'Manage family members and co-parent invitations.'],
+      [Mail, 'Connected Accounts', '/parent/accounts', 'Connect and manage Gmail and Google Calendar.'],
+      [Files, 'Documents & Forms', '/parent/documents', 'Documents and uploads are not available yet.'],
+      [Sparkles, 'AI Analysis', '/parent/ai-analysis', 'AI document analysis is not available in this version.'],
+      ],
   },
   {
-    id: 'manage-navigation',
-    label: 'MANAGE',
-    items: [
-      [SlidersHorizontal, 'Preferences', '/parent/preferences'],
-      [Settings, 'Account Settings', '/parent/settings'],
-    ],
+      id: 'manage-navigation',
+      label: 'MANAGE',
+      items: [
+      [SlidersHorizontal, 'Preferences', '/parent/preferences', 'Manage saved summary preferences. Delivery is not active yet.'],
+      [Settings, 'Account Settings', '/parent/settings', 'Manage your profile, security, and account.'],
+      ],
   },
 ]
 
 export default function ParentLayout() {
   const navigate = useNavigate()
-  const location = useLocation()
-  const legalReturnState = getReturnNavigationState(location)
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [account, setAccount] = useState(null)
+  const [legalPolicyType, setLegalPolicyType] = useState(null)
   const mobileMenuButton = useRef(null)
   const mobileCloseButton = useRef(null)
+  const legalPolicyTrigger = useRef(null)
+
+  const openLegalPolicy = useCallback((policyType, trigger) => {
+    if (policyType !== 'privacy' && policyType !== 'terms') return
+    legalPolicyTrigger.current = trigger || (typeof document !== 'undefined' ? document.activeElement : null)
+    setLegalPolicyType(policyType)
+  }, [])
 
   const closeMobileNav = useCallback(() => {
     setMobileNavOpen(false)
@@ -88,11 +95,18 @@ export default function ParentLayout() {
           {parentNavigationGroups.map(({ id, label, items }) => <section className="parent-navigation-group" key={id} aria-labelledby={id}>
             <h2 className="parent-space-label" id={id}>{label}</h2>
             <div className="parent-navigation-links">
-              {items.map(([Icon, itemLabel, to]) => <NavLink end={to === '/parent/dashboard'} to={to} key={to} onClick={closeMobileNav} className={({ isActive }) => `parent-nav-link ${isActive ? 'is-active' : ''}`}><Icon size={18} aria-hidden="true" /><span>{itemLabel}</span></NavLink>)}
+              {items.map(([Icon, itemLabel, to, description]) => <NavLink end={to === '/parent/dashboard'} to={to} key={to} title={description} aria-label={`${itemLabel}: ${description}`} onClick={closeMobileNav} className={({ isActive }) => `parent-nav-link ${isActive ? 'is-active' : ''}`}><Icon size={18} aria-hidden="true" /><span>{itemLabel}</span></NavLink>)}
             </div>
           </section>)}
         </nav>
-        <div className="parent-sidebar-note"><span className="parent-note-icon"><CircleUserRound size={17} /></span><p><b>Your family's space</b><small>Only your household's details.</small></p></div>
+        <div className="parent-sidebar-note" role="note" aria-labelledby="parent-family-space-title">
+          <span className="parent-note-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+          <div className="parent-sidebar-note-copy">
+            <b id="parent-family-space-title">Your Family Space</b>
+            <small>Your household is protected</small>
+          </div>
+          <p className="parent-sidebar-note-description">Your household information is available to authorized family members.</p>
+        </div>
         <button className="parent-signout" type="button" onClick={signOut}><LogOut size={17} /> Sign out</button>
       </aside>
 
@@ -111,9 +125,21 @@ export default function ParentLayout() {
             </div>
           </div>
         </header>
-        <main className="parent-content"><Outlet context={{ account }} /></main>
-        <footer className="parent-content-footer"><span>ParentSOS family space</span><span className="parent-legal-links"><Link to="/privacy-policy" state={legalReturnState}>Privacy Policy</Link><Link to="/terms-of-service" state={legalReturnState}>Terms of Service</Link></span></footer>
+        <main className="parent-content"><Outlet context={{ account, openLegalPolicy }} /></main>
+        <footer className="parent-content-footer">
+          <span>ParentSOS family space</span>
+          <span className="parent-legal-links">
+            <LegalPolicyTrigger policyType="privacy" onOpen={openLegalPolicy}>Privacy Policy</LegalPolicyTrigger>
+            <LegalPolicyTrigger policyType="terms" onOpen={openLegalPolicy}>Terms of Service</LegalPolicyTrigger>
+          </span>
+        </footer>
       </div>
+      {legalPolicyType && <LegalPolicyDialog
+        policyType={legalPolicyType}
+        onClose={() => setLegalPolicyType(null)}
+        onPolicyTypeChange={setLegalPolicyType}
+        triggerRef={legalPolicyTrigger}
+      />}
     </div>
   )
 }

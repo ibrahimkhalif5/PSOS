@@ -182,23 +182,33 @@ describe('household invitation creation', () => {
     expect(conflict.dependencies.sendEmail).not.toHaveBeenCalled();
   });
 
-  it('rejects self-invites, existing household conflicts, and duplicate active membership', async () => {
+  it.each([
+    ['same email', 'maya@example.test', 'maya@example.test'],
+    ['different capitalization', 'MAYA@EXAMPLE.TEST', 'maya@example.test'],
+    ['surrounding whitespace', '  Maya@Example.Test  ', ' MAYA@example.test ']
+  ])('rejects self-invitations with %s before creating or emailing them', async (_label, enteredEmail, ownerEmail) => {
     const selfInvite = makeDependencies({
       findAccountById: vi.fn(async () => ({
         id: ownerId,
-        email: 'alex@example.test'
+        email: ownerEmail
       }))
     });
+
     await expect(
       createHouseholdInvitation(
         ownerId,
         householdId,
-        'alex@example.test',
+        enteredEmail,
         undefined,
         selfInvite.dependencies
       )
     ).resolves.toEqual({ status: 'self-invitation' });
+    expect(selfInvite.dependencies.expirePendingInvitations).not.toHaveBeenCalled();
+    expect(selfInvite.dependencies.createInvitation).not.toHaveBeenCalled();
+    expect(selfInvite.dependencies.sendEmail).not.toHaveBeenCalled();
+  });
 
+  it('rejects existing household conflicts and duplicate active membership', async () => {
     const conflictingAccount = makeDependencies({
       findAccountByEmail: vi.fn(async () => ({
         id: invitedUserId,

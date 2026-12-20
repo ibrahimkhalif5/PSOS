@@ -79,17 +79,18 @@ describe('account deletion service', () => {
       new Types.ObjectId(userId)
     );
     expect(ops.saveDeletionFeedback).toHaveBeenCalledWith({
-      scope: 'account',
-      reason: 'privacy_concerns'
+      scope: requestInput.scope,
+      reason: requestInput.reason,
+      submittedAt: now
     });
   });
 
-  it('stores Other feedback anonymously as part of successful deletion', async () => {
+  it('stores the explanation with the anonymous feedback after successful deletion', async () => {
     const ops = operations();
     const input = {
       ...requestInput,
       reason: 'other' as const,
-      reasonExplanation: 'The service did not meet my needs.'
+      explanation: 'I no longer need this account.'
     };
 
     await expect(
@@ -97,9 +98,10 @@ describe('account deletion service', () => {
     ).resolves.toEqual({ status: 'deleted' });
 
     expect(ops.saveDeletionFeedback).toHaveBeenCalledWith({
-      scope: 'account',
+      scope: input.scope,
       reason: 'other',
-      reasonExplanation: 'The service did not meet my needs.'
+      explanation: input.explanation,
+      submittedAt: now
     });
   });
 
@@ -116,6 +118,18 @@ describe('account deletion service', () => {
     ).resolves.toEqual({ status: 'reauthentication-required' });
     expect(noPassword.withTransaction).not.toHaveBeenCalled();
 
+    const emptyPassword = dependencies(ops);
+    await expect(
+      requestAccountDeletion(
+        userId,
+        { ...requestInput, currentPassword: '' },
+        undefined,
+        emptyPassword
+      )
+    ).resolves.toEqual({ status: 'reauthentication-required' });
+    expect(emptyPassword.verifyPassword).not.toHaveBeenCalled();
+    expect(emptyPassword.withTransaction).not.toHaveBeenCalled();
+
     const wrongPassword = dependencies(ops, {
       verifyPassword: vi.fn().mockResolvedValue(false)
     });
@@ -123,6 +137,27 @@ describe('account deletion service', () => {
       requestAccountDeletion(userId, requestInput, undefined, wrongPassword)
     ).resolves.toEqual({ status: 'invalid-credentials' });
     expect(wrongPassword.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('allows deletion without a household or accepted co-parent membership', async () => {
+    const ops = operations({
+      findAcceptedMembership: vi.fn().mockResolvedValue(null),
+      findOwnedHousehold: vi.fn().mockResolvedValue(null)
+    });
+
+    await expect(
+      requestAccountDeletion(
+        userId,
+        requestInput,
+        undefined,
+        dependencies(ops)
+      )
+    ).resolves.toEqual({ status: 'deleted' });
+
+    expect(ops.deleteAccountData).toHaveBeenCalledWith(
+      new Types.ObjectId(userId)
+    );
+    expect(ops.deleteOwnedHousehold).not.toHaveBeenCalled();
   });
 
   it('requires recent authentication for Google-only accounts', async () => {
@@ -142,7 +177,7 @@ describe('account deletion service', () => {
       requestAccountDeletion(
         userId,
         { ...requestInput, currentPassword: undefined },
-        now.getTime() - 60_000,
+        { userId, authenticatedAt: now.getTime() - 60_000 },
         deps
       )
     ).resolves.toEqual({ status: 'deleted' });
@@ -155,11 +190,70 @@ describe('account deletion service', () => {
       requestAccountDeletion(
         userId,
         { ...requestInput, currentPassword: undefined },
-        now.getTime() - 6 * 60_000,
+        { userId, authenticatedAt: now.getTime() - 6 * 60_000 },
         stale
       )
-    ).resolves.toEqual({ status: 'reauthentication-required' });
+    ).resolves.toEqual({ status: 'google-reauthentication-required' });
     expect(stale.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    undefined,
+    { userId, authenticatedAt: now.getTime() - 5 * 60_000 - 1 },
+    { userId: '65f1a4b2c3d4e5f678901236', authenticatedAt: now.getTime() },
+    { userId, authenticatedAt: now.getTime() + 1 }
+  ])('rejects missing, stale, mismatched, or future Google authentication', async (authentication) => {
+    const googleAccount = account({
+      registrationMethod: 'google',
+      passwordHash: undefined,
+      googleSubject: 'synthetic-google-subject'
+    });
+    const ops = operations({
+      findAccount: vi.fn().mockResolvedValue(googleAccount)
+    });
+    const deps = dependencies(ops, {
+      findAccount: vi.fn().mockResolvedValue(googleAccount)
+    });
+
+    await expect(
+      requestAccountDeletion(userId, requestInput, authentication, deps)
+    ).resolves.toEqual({ status: 'google-reauthentication-required' });
+    expect(deps.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('requires password verification for a password-bearing Google account', async () => {
+    const googleAccountWithPassword = account({
+      registrationMethod: 'google',
+      googleSubject: 'synthetic-google-subject'
+    });
+    const ops = operations({
+      findAccount: vi.fn().mockResolvedValue(googleAccountWithPassword)
+    });
+    const deps = dependencies(ops, {
+      findAccount: vi.fn().mockResolvedValue(googleAccountWithPassword)
+    });
+    const googleAuthentication = {
+      userId,
+      authenticatedAt: now.getTime()
+    };
+
+    await expect(
+      requestAccountDeletion(
+        userId,
+        { ...requestInput, currentPassword: '' },
+        googleAuthentication,
+        deps
+      )
+    ).resolves.toEqual({ status: 'reauthentication-required' });
+    expect(deps.withTransaction).not.toHaveBeenCalled();
+
+    await expect(
+      requestAccountDeletion(userId, requestInput, googleAuthentication, deps)
+    ).resolves.toEqual({ status: 'deleted' });
+    expect(deps.verifyPassword).toHaveBeenCalledWith(
+      requestInput.currentPassword,
+      googleAccountWithPassword.passwordHash
+    );
   });
 
   it('rejects co-parent account deletion without changing shared records', async () => {

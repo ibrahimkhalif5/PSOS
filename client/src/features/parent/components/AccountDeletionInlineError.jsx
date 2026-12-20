@@ -12,6 +12,6 @@ export function AccountDeletionInlineError({
     {household?.name
       ? <p>You are currently a member of <strong>{household.name}</strong>, managed by the primary owner.</p>
       : <p>You are currently a member of a shared household, managed by its primary owner.</p>}
-    <p>To delete your ParentSOS account, please ask the primary owner to remove you from the household first. Once you have been removed, return here and delete your account.</p>
+    <p>Ask the primary owner to remove your access in Family settings. Then return to Account Settings and try again.</p>
   </div>
 }

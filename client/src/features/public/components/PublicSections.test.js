@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
-import { Benefits, DividerBand, Hero, HowItWorks, ProductDemo } from './PublicSections'
+import { Benefits, DividerBand, FeatureCarousel, Hero, HowItWorks, ProductDemo } from './PublicSections'
 
 function renderInRouter(element) {
   return renderToStaticMarkup(createElement(MemoryRouter, null, element))
@@ -60,5 +60,24 @@ describe('public landing page sections', () => {
     expect(markup).toContain('Deadlines and fees, flagged early.')
     expect(markup).toContain('PLANNED')
     expect(markup).toContain('Automatic deadline and fee detection is not active yet.')
+  })
+
+  it('renders the accessible ParentSOS feature carousel with the existing feature content', () => {
+    const markup = renderInRouter(createElement(FeatureCarousel))
+
+    expect(markup).toContain('aria-roledescription="carousel"')
+    expect(markup).toContain('aria-label="Previous feature"')
+    expect(markup).toContain('aria-label="Next feature"')
+    expect(markup).toContain('aria-label="Go to feature 4: Your family, in sync."')
+    expect(markup).toContain('Connect what you already use.')
+    expect(markup).toContain('View upcoming events from selected calendars.')
+    expect(markup).toContain('Your family, in sync.')
+    expect(markup).toContain('Deadlines and fees, flagged early.')
+    expect(markup).toContain('Automatic deadline and fee detection is not active yet.')
+    expect(markup).toContain('Automatic family planning is not active yet.')
+    expect(markup).toContain('Automatic email understanding and scheduled summaries are not active yet.')
+    expect(markup).toContain('AUTOMATIC PLANNING NOT ACTIVE')
+    expect(markup.match(/class="carousel-feature-card /g)).toHaveLength(14)
+    expect(markup.match(/aria-label="[1-8] of 8:/g)).toHaveLength(14)
   })
 })

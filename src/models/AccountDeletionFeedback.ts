@@ -5,14 +5,12 @@ import {
   type AccountDeletionReason,
   type AccountDeletionScope
 } from '../types/accountDeletion.js';
-import { accountDeletionReasonExplanationMaxLength } from '../validation/accountDeletion.js';
 
 export interface AccountDeletionFeedback {
   scope: AccountDeletionScope;
   reason: AccountDeletionReason;
-  reasonExplanation?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  explanation?: string;
+  submittedAt: Date;
 }
 
 export const accountDeletionFeedbackSchema =
@@ -20,27 +18,32 @@ export const accountDeletionFeedbackSchema =
     {
       scope: {
         type: String,
+        enum: accountDeletionScopeOptions,
         required: true,
-        enum: accountDeletionScopeOptions
+        immutable: true
       },
       reason: {
         type: String,
+        enum: accountDeletionReasonOptions,
         required: true,
-        enum: accountDeletionReasonOptions
+        immutable: true
       },
-      reasonExplanation: {
+      explanation: {
         type: String,
         trim: true,
-        required: function (this: AccountDeletionFeedback) {
-          return this.reason === 'other';
-        },
-        minlength: 1,
-        maxlength: accountDeletionReasonExplanationMaxLength
+        maxlength: 2_000,
+        immutable: true
+      },
+      submittedAt: {
+        type: Date,
+        required: true,
+        immutable: true
       }
     },
     {
-      timestamps: true,
-      collection: 'account_deletion_feedback'
+      collection: 'account_deletion_feedback',
+      timestamps: false,
+      versionKey: false
     }
   );
 

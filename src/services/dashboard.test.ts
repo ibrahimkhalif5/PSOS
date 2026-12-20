@@ -131,6 +131,8 @@ describe('dashboard aggregation', () => {
       }
     });
     expect(dependencies.findUser).toHaveBeenCalledWith(ownerId);
+    expect(dashboard?.setup.steps.filter((step) => step.required).map((step) => step.id))
+      .toEqual(['account', 'household']);
     expect(dependencies.findGmailConnections).toHaveBeenCalledWith(ownerId);
     expect(dependencies.findCalendarConnections).toHaveBeenCalledWith(ownerId);
     expect(dependencies.findOwnerCoParentStatus).toHaveBeenCalledWith(
@@ -157,7 +159,13 @@ describe('dashboard aggregation', () => {
       familyMemberCount: 0,
       coParent: null
     });
-    expect(dashboard?.setup.complete).toBe(true);
+    expect(dashboard?.setup.complete).toBe(false);
+    expect(
+      dashboard?.setup.steps.find((step) => step.id === 'account')
+    ).toMatchObject({ status: 'complete', required: true });
+    expect(
+      dashboard?.setup.steps.find((step) => step.id === 'household')
+    ).toMatchObject({ status: 'not_started', required: true });
     expect(dashboard?.summaryPreferences).toMatchObject({
       frequency: 'weekly',
       deliveryTime: '18:00',
@@ -175,6 +183,51 @@ describe('dashboard aggregation', () => {
     ]);
     expect(dependencies.countFamilyMembers).not.toHaveBeenCalled();
     expect(dependencies.findOwnerCoParentStatus).not.toHaveBeenCalled();
+  });
+
+  it('completes required setup with a verified account associated with a household', async () => {
+    const dependencies = makeDependencies({
+      countFamilyMembers: vi.fn(async () => 0),
+      findGmailConnections: vi.fn(async () => []),
+      findCalendarConnections: vi.fn(async () => []),
+      findSummaryPreferences: vi.fn(async () => null)
+    });
+
+    const dashboard = await getDashboardForUser(ownerId, dependencies, now);
+
+    expect(dashboard?.setup.complete).toBe(true);
+    expect(dashboard?.setup.steps.filter((step) => step.required).map((step) => ({
+      id: step.id,
+      status: step.status
+    }))).toEqual([
+      { id: 'account', status: 'complete' },
+      { id: 'household', status: 'complete' }
+    ]);
+    expect(
+      dashboard?.setup.steps
+        .filter((step) => !step.required)
+        .every((step) => step.status !== 'complete')
+    ).toBe(true);
+  });
+
+  it('keeps required setup incomplete until the account is verified', async () => {
+    const unverifiedUser = { ...user(), emailVerifiedAt: null };
+    const dependencies = makeDependencies({
+      findUser: vi.fn(async () => unverifiedUser),
+      findGmailConnections: vi.fn(async () => []),
+      findCalendarConnections: vi.fn(async () => []),
+      findSummaryPreferences: vi.fn(async () => null)
+    });
+
+    const dashboard = await getDashboardForUser(ownerId, dependencies, now);
+
+    expect(dashboard?.setup.complete).toBe(false);
+    expect(
+      dashboard?.setup.steps.find((step) => step.id === 'account')
+    ).toMatchObject({ status: 'incomplete', required: true });
+    expect(
+      dashboard?.setup.steps.find((step) => step.id === 'household')
+    ).toMatchObject({ status: 'complete', required: true });
   });
 
   it('formats the account display name when the optional last name is absent', async () => {
@@ -333,6 +386,10 @@ describe('dashboard aggregation', () => {
     expect(dashboard?.gmail.connections).toEqual([]);
     expect(dashboard?.calendar.connections).toEqual([]);
     expect(dashboard?.summaryPreferences.configured).toBe(false);
+    expect(dashboard?.setup.complete).toBe(true);
+    expect(
+      dashboard?.setup.steps.find((step) => step.id === 'household')
+    ).toMatchObject({ status: 'complete', required: true });
     expect(dependencies.countFamilyMembers).toHaveBeenCalledWith(householdId);
     expect(dependencies.findOwnerCoParentStatus).not.toHaveBeenCalled();
   });

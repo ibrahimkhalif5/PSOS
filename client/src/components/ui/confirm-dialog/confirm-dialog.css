@@ -31,6 +31,11 @@
 .ps-confirm-eyebrow { margin: 0 0 7px; color: var(--ps-confirm-accent); font-size: 10px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; }
 .ps-confirm-title { margin: 0; color: #303533; font-size: 21px; font-weight: 800; line-height: 1.28; letter-spacing: -.45px; }
 .ps-confirm-description { display: block; margin-top: 9px; color: #6d736e; font-size: 13px; line-height: 1.6; }
+.ps-confirm-secondary-action { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 9px 13px; border: 1px solid #dedfd9; border-radius: 8px; background: #fff; color: #46504a; font: inherit; font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; }
+.ps-confirm-secondary-action:hover:not(:disabled) { background: #f7f8f5; border-color: #c9d7d3; }
+.ps-confirm-secondary-action:focus-visible { outline: 3px solid color-mix(in srgb, var(--ps-confirm-accent) 35%, transparent); outline-offset: 2px; }
+.ps-confirm-secondary-action small { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: #eef2ef; color: #59645d; font-size: 10px; font-weight: 700; }
+.ps-confirm-secondary-action:disabled { opacity: .65; cursor: wait; }
 .ps-confirm-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 25px; }
 .ps-confirm-button { display: inline-flex; min-height: 41px; align-items: center; justify-content: center; gap: 7px; padding: 0 15px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease; }
 .ps-confirm-button:active:not(:disabled) { transform: translateY(1px); }

@@ -2,14 +2,14 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { GmailOAuthConfigurationError } from '../config/env.js';
 import { logger } from '../lib/logger.js';
+import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
+import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   isValidOAuthPopupId,
   sendOAuthCallbackFailure,
   sendOAuthCallbackSuccess,
   setOAuthPopupResponsePolicy
-} from '../lib/oauthCallbackPage.js';
-import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
-import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
+} from '../services/oauthPopupCompletion.js';
 import {
   disconnectGmailConnection,
   getGmailLabels,
@@ -22,7 +22,11 @@ import {
   completeGmailAuthorization,
   createGmailAuthorizationUrl
 } from '../services/gmailOAuth.js';
-import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
+import {
+  getOAuthCallbackFailureDetails,
+  getOAuthProviderErrorDetails,
+  OAuthCallbackFailure
+} from '../services/oauthCallbackFailure.js';
 import {
   validateGmailPreferencesInput,
   validateGmailSearchTerm,
@@ -132,6 +136,7 @@ gmailRouter.get('/api/integrations/gmail/authorize', async (req, res) => {
 });
 
 gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
+  setOAuthPopupResponsePolicy(res);
   res.set({
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer'
@@ -183,19 +188,20 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       res,
       'gmail',
       'connect',
-      'GMAIL_OAUTH_FAILED',
+      'GMAIL_SESSION_PERSISTENCE_FAILED',
       500,
       popupId
     );
   }
 
   if (typeof req.query.error === 'string') {
+    const failure = getOAuthProviderErrorDetails('gmail', req.query.error);
     return sendOAuthCallbackFailure(
       res,
       'gmail',
       'connect',
-      'GMAIL_AUTHORIZATION_CANCELLED',
-      400,
+      failure.code,
+      failure.statusCode,
       popupId
     );
   }
@@ -211,7 +217,20 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
   }
 
   try {
-    await completeGmailAuthorization(userId, req.query.code);
+    const connection = await completeGmailAuthorization(
+      userId,
+      req.query.code
+    );
+    if (!connection) {
+      return sendOAuthCallbackFailure(
+        res,
+        'gmail',
+        'connect',
+        'GMAIL_OAUTH_FAILED',
+        502,
+        popupId
+      );
+    }
     return sendOAuthCallbackSuccess(res, 'gmail', 'connect', popupId);
   } catch (error) {
     if (error instanceof GmailOAuthConfigurationError) {
@@ -224,12 +243,14 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
         popupId
       );
     }
+    const failure = getOAuthCallbackFailureDetails('gmail', error);
     if (process.env.NODE_ENV === 'development') {
-      const failure =
+      const callbackFailure =
         error instanceof OAuthCallbackFailure ? error : undefined;
       logger.error('Gmail authorization callback failed', {
-        stage: failure?.stage ?? 'unclassified',
-        ...(failure?.diagnostic ?? {})
+        stage: callbackFailure?.stage ?? 'unclassified',
+        code: failure.code,
+        ...(callbackFailure?.diagnostic ?? {})
       });
     } else {
       logger.error('Gmail authorization callback failed');
@@ -238,8 +259,8 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       res,
       'gmail',
       'connect',
-      'GMAIL_OAUTH_FAILED',
-      502,
+      failure.code,
+      failure.statusCode,
       popupId
     );
   }

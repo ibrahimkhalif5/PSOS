@@ -47,6 +47,12 @@ npm run build
 npm test
 ```
 
+## Continuous integration
+
+GitHub Actions runs the `CI` workflow on pushes to branches and on pull requests targeting `main`. It installs dependencies from both lockfiles, runs backend type-checks, tests, and build, then runs frontend tests, lint, and build. CI does not require production credentials or a live MongoDB database.
+
+View results in the repository's **Actions** tab or in the **Checks** section of a pull request. If a check fails, inspect the failed step, run the corresponding command locally from the repository root or `client/`, fix the issue, and push the update. These checks provide automated validation for pull requests targeting `main`; branch protection must be enabled separately to require them before merging.
+
 ### Run the API
 
 Start the development server:
@@ -185,27 +191,15 @@ For browser clients, send `Content-Type: application/json`, include the session 
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /api/auth/account-deletion` | `200` with `deletionCompleted: true`; clears the current session cookie | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS`, `403 ORIGIN_NOT_ALLOWED` / `RECENT_AUTHENTICATION_REQUIRED` / `HOUSEHOLD_OWNER_REQUIRED` / `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, `429 ACCOUNT_DELETION_RATE_LIMITED`, `500 ACCOUNT_DELETION_FAILED` |
+| `POST /api/auth/account-deletion` | `200` with `deletionCompleted: true`; clears the current session cookie | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS`, `403 ORIGIN_NOT_ALLOWED` / `RECENT_AUTHENTICATION_REQUIRED` / `GOOGLE_REAUTHENTICATION_REQUIRED` / `HOUSEHOLD_OWNER_REQUIRED` / `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, `429 ACCOUNT_DELETION_RATE_LIMITED`, `500 ACCOUNT_DELETION_FAILED` |
 
-This immediate-deletion endpoint is for the current development/testing release and requires the authenticated session; it never accepts a target user ID. Include the session cookie and an authorized `Origin`. Email/password accounts must provide their current password. Google-only accounts must have signed in within the previous five minutes; otherwise sign in again. The existing `scope` (`account` or `household`) and predefined `reason` fields remain accepted for request compatibility. Only an owner may choose household scope; reasons are `not_using_service`, `privacy_concerns`, `technical_issues`, `too_many_notifications`, and `other`. When `reason` is `other`, include a non-empty `reasonExplanation` of at most 1,000 characters; explanations are rejected for other reasons.
+This immediate-deletion endpoint is for the current development/testing release and requires the authenticated session; it never accepts a target user ID. Include the session cookie and an authorized `Origin`. Email/password accounts must provide their current password. Google-only accounts must have authenticated with Google as the same session user within the previous five minutes; otherwise the API returns `GOOGLE_REAUTHENTICATION_REQUIRED` and the user must sign in again with that Google account. The existing `scope` (`account` or `household`) and predefined `reason` fields remain accepted for request compatibility. Only an owner may choose household scope; reasons are `not_using_service`, `privacy_concerns`, `technical_issues`, `too_many_notifications`, and `other`. The selected scope, reason, and optional explanation are stored separately from the account record as deletion feedback. Do not include sensitive or identifying details in the explanation.
 
 ```json
 {
   "confirmDeletion": true,
   "scope": "account",
   "reason": "not_using_service",
-  "currentPassword": "<current password for an email/password account>"
-}
-```
-
-For the `other` reason, include the explanation separately:
-
-```json
-{
-  "confirmDeletion": true,
-  "scope": "account",
-  "reason": "other",
-  "reasonExplanation": "The service did not meet my needs.",
   "currentPassword": "<current password for an email/password account>"
 }
 ```
@@ -219,11 +213,11 @@ For the `other` reason, include the explanation separately:
 }
 ```
 
-Deletion runs transactionally. It removes the user (freeing the unique email for a new registration), the user's verification/password-reset tokens, MongoDB sessions, Gmail/Calendar connection records, summary preferences, memberships, and invitations they created. The selected reason and optional explanation are stored in the separate `account_deletion_feedback` collection only when deletion succeeds; feedback records contain no account ID and are not linked to the deleted user. It does not revoke tokens or delete anything from the external Google account. An owner’s household, family members, invitations, and memberships are removed only if no other adult has an accepted membership. A co-parent account is rejected with `403 COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`; an owner with an accepted co-parent is rejected with `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, with no account or shared data removed. A missing account on a retry is treated as already deleted. The former `GET /api/auth/account-deletion` request-status endpoint has been removed; there is no persisted deletion status after completion.
+Deletion runs transactionally. It removes the user (freeing the unique email for a new registration), the user's verification/password-reset tokens, MongoDB sessions, Gmail/Calendar connection records, summary preferences, memberships, and invitations they created. It does not revoke tokens or delete anything from the external Google account. An owner’s household, family members, invitations, and memberships are removed only if no other adult has an accepted membership. A co-parent account is rejected with `403 COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`; an owner with an accepted co-parent is rejected with `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, with no account or shared data removed. A missing account on a retry is treated as already deleted. The former `GET /api/auth/account-deletion` request-status endpoint has been removed; there is no persisted deletion status after completion.
 
 The development/test deletion is active-database cleanup only. It does not erase database backups or define production retention. MongoDB transactions require a replica set or Atlas. Do not use this endpoint against production or personal accounts.
 
-**Frontend handoff for Ibrahim:** present an explicit confirmation and current-password field for email/password users; require recent sign-in for Google-only users. Send the validated request to `POST /api/auth/account-deletion` with credentials and authorized `Origin`. Show completion only after a `200` response with `deletionCompleted: true`; sign the user out locally. Handle `RECENT_AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, and `SHARED_HOUSEHOLD_DELETION_BLOCKED`. Do not show or poll a deletion-status endpoint.
+**Frontend handoff for Ibrahim:** present an explicit confirmation and current-password field for email/password users; require recent sign-in for Google-only users. Send the validated request to `POST /api/auth/account-deletion` with credentials and authorized `Origin`. Show completion only after a `200` response with `deletionCompleted: true`; sign the user out locally. Handle `RECENT_AUTHENTICATION_REQUIRED`, `GOOGLE_REAUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, and `SHARED_HOUSEHOLD_DELETION_BLOCKED`. Do not show or poll a deletion-status endpoint.
 
 The proposed 30-day account erasure and 90-day backup expiry remain separate client retention-policy decisions; this development/testing endpoint does not claim backup erasure.
 
@@ -250,7 +244,7 @@ To manually test name editing, log in with an isolated development account, then
 }
 ```
 
-For a new account, all three confirmations must be `true`; the server records the configured `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` with acceptance timestamps. Returning accounts are looked up by the unique Google subject and do not need to resubmit registration consent. Success is `200` with `{ "data": { "user": { "id", "firstName", "lastName?", "email", "emailVerified" }, "isNewUser": true|false } }`; the response never contains the credential or Google subject. Invalid credentials return `401 GOOGLE_CREDENTIAL_INVALID`, missing new-account consent returns `400 GOOGLE_REGISTRATION_CONSENT_REQUIRED`, an incomplete provider name returns `400 GOOGLE_PROFILE_INCOMPLETE`, an existing email/password account or different Google identity returns `409 GOOGLE_ACCOUNT_CONFLICT`, and missing provider/policy configuration returns `503 GOOGLE_SIGN_IN_UNAVAILABLE`. Unapproved origins return `403 ORIGIN_NOT_ALLOWED`; unexpected server failures return `500 GOOGLE_SIGN_IN_FAILED`.
+For a new account, all three confirmations must be `true`; the server records the configured `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` with acceptance timestamps. Returning accounts are looked up by the unique Google subject and do not need to resubmit registration consent. Success is `200` with `{ "data": { "user": { "id", "firstName", "lastName?", "email", "emailVerified" }, "isNewUser": true|false } }`; the response never contains the credential or Google subject. Invalid credentials return `401 GOOGLE_CREDENTIAL_INVALID`, missing new-account consent returns `400 GOOGLE_REGISTRATION_CONSENT_REQUIRED`, an incomplete provider name returns `400 GOOGLE_PROFILE_INCOMPLETE`, an existing email/password account or different Google identity returns `409 GOOGLE_ACCOUNT_CONFLICT`, missing provider/policy configuration or provider certificate outages return `503 GOOGLE_SIGN_IN_UNAVAILABLE`, and a configured client-audience mismatch returns `503 GOOGLE_SIGN_IN_CONFIGURATION`. Unapproved origins return `403 ORIGIN_NOT_ALLOWED`; unexpected server failures return `500 GOOGLE_SIGN_IN_FAILED`.
 
 Google identities are never linked to an existing account solely because the verified emails match. A conflicting user must sign in with their existing method; safe account linking remains a product decision and is not implemented. Email/password login, Gmail OAuth, and Calendar OAuth remain separate.
 
@@ -258,7 +252,7 @@ Google identities are never linked to an existing account solely because the ver
 
 **Manual verification:** obtain a fresh `credential` from the Google Identity Services callback on an approved frontend origin; never put it in source control, the shared collection, chat, or logs. Set `googleSignInCredential` only in a private local Postman environment and set `baseUrl`/`frontendOrigin` to the local values. In **Authentication → Google Sign-In**, send **Sign In or Register with Google** first, then **Sign In Returning Google User**; the second request reuses the same credential and expects `isNewUser: false`. **Reject Invalid Google Credential** requires no setup. To verify the no-auto-link rule, use a Google identity whose verified email belongs to an existing email/password account; the endpoint must return `409` without creating or changing an account. No live Google account test is part of automated verification.
 
-**Frontend handoff for Ibrahim:** render a Google Identity Services button requesting only `openid email profile`; send its `credential` in the JSON body to `POST /api/auth/google`. For new users, collect explicit 18+ confirmation and Terms/Privacy acceptance and send the three boolean fields shown above. Send browser requests with credentials enabled so the `parentsos.sid` cookie is retained; use the standard safe `data.user` profile and `data.isNewUser` to continue onboarding. Handle `409 GOOGLE_ACCOUNT_CONFLICT` by directing the user to their existing sign-in method—do not merge accounts in the client.
+**Frontend handoff for Ibrahim:** Login and Registration use the same Google authentication component and `POST /api/auth/google` flow. Existing users are authenticated without registration consent; new users are shown the shared age and Terms/Privacy consent dialog, and account creation is blocked until all confirmations are accepted. Send browser requests with credentials enabled so the `parentsos.sid` cookie is retained; verify `/api/auth/me` before continuing; use the standard safe `data.user` profile and `data.isNewUser`. Handle `409 GOOGLE_ACCOUNT_CONFLICT` by directing the user to their existing sign-in method—do not merge accounts in the client.
 
 ## Household management API
 
@@ -450,7 +444,7 @@ The local test page is a development-only helper served on `localhost`; it is no
 node scripts/serve-gmail-oauth-test.mjs
 ```
 
-Open `http://localhost:3000`, enter a verified ParentSOS test account and its password, choose **Gmail** or **Google Calendar**, then select **Sign in and continue to Google**. The page sends credentials only in the JSON login body; it does not put credentials or cookies in URLs or save them. The browser stores the HttpOnly session cookie, redirects through Google consent/account selection, and returns to the ParentSOS app. To inspect connections in that same browser, open `http://localhost:4000/api/integrations/gmail/connections` or `http://localhost:4000/api/integrations/calendar/connections`. Each callback requires the same browser session that started its OAuth flow.
+Open `http://localhost:3000`, enter a verified ParentSOS test account and its password, choose **Gmail** or **Google Calendar**, then select **Sign in and continue to Google**. The page sends credentials only in the JSON login body; it does not put credentials or cookies in URLs or save them. The browser stores the HttpOnly session cookie, redirects through Google consent/account selection, and returns to a safe connection summary. To inspect connections in that same browser, open `http://localhost:4000/api/integrations/gmail/connections` or `http://localhost:4000/api/integrations/calendar/connections`. Each callback requires the same browser session that started its OAuth flow.
 
 This helper expects `FRONTEND_ORIGIN=http://localhost:3000`. For production, separately hosted sites may encounter browser third-party-cookie restrictions; see the session guidance above and use a same-site custom domain or same-origin reverse proxy.
 
@@ -461,7 +455,7 @@ All operations except the callback require the authenticated ParentSOS session c
 | Method and path | Success | Errors |
 | --- | --- | --- |
 | `GET /api/integrations/gmail/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`, `500 GMAIL_AUTHORIZATION_FAILED` |
-| `GET /api/integrations/gmail/callback` | `200` HTML completion page; posts safe status to a correlated popup and closes it, or returns same-tab users to ParentSOS | `400 INVALID_OAUTH_STATE`, `400 GMAIL_AUTHORIZATION_CANCELLED`, `400 GMAIL_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 GMAIL_OAUTH_FAILED`, `502 GMAIL_OAUTH_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/gmail/callback` | `200` safe completion HTML; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 GMAIL_AUTHORIZATION_CANCELLED`, `400 GMAIL_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 GMAIL_OAUTH_FAILED`, `502 GMAIL_OAUTH_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/gmail/connections` | `200` with `{ "data": { "connections": [...] } }` | `401 UNAUTHENTICATED`, `500 GMAIL_CONNECTIONS_FAILED` |
 | `GET /api/integrations/gmail/connections/:id/labels?search=inbox` | `200` with matching label metadata | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
 | `DELETE /api/integrations/gmail/connections/:id` | `204`; attempts Google revocation and always removes the local connection | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_DISCONNECT_FAILED` |
@@ -610,7 +604,7 @@ The stable response shape is:
           "id": "household",
           "title": "Create or join a household",
           "status": "complete",
-          "required": false,
+          "required": true,
           "actionable": true,
           "navigationId": "household-settings"
         },
@@ -667,7 +661,7 @@ The stable response shape is:
 }
 ```
 
-An incomplete new-user response keeps the same top-level contract; only the account step is required by Slide 27, so setup remains complete while optional next steps are listed:
+An account can be verified before it is associated with a household. Under AC22, required setup remains incomplete until the verified account creates or joins a household; the remaining steps are optional:
 
 ```json
 {
@@ -714,7 +708,7 @@ An incomplete new-user response keeps the same top-level contract; only the acco
       "deliverySchedulingActive": false
     },
     "setup": {
-      "complete": true,
+      "complete": false,
       "steps": [
         {
           "id": "account",
@@ -728,7 +722,7 @@ An incomplete new-user response keeps the same top-level contract; only the acco
           "id": "household",
           "title": "Create or join a household",
           "status": "not_started",
-          "required": false,
+          "required": true,
           "actionable": true,
           "navigationId": "household-settings"
         },
@@ -778,7 +772,7 @@ An incomplete new-user response keeps the same top-level contract; only the acco
           "id": "household",
           "title": "Create or join a household",
           "status": "not_started",
-          "required": false,
+          "required": true,
           "actionable": true,
           "navigationId": "household-settings"
         },
@@ -818,7 +812,7 @@ An incomplete new-user response keeps the same top-level contract; only the acco
 }
 ```
 
-Setup rules follow the demo: a verified account is the only required step; household, family members, Gmail sources, Calendar, and summary settings are optional. No completion percentage is calculated. `setup.steps` is the complete step list; `setup.incompleteSteps` contains up to five actionable incomplete steps in stable priority order. IDs and `navigationId` values are frontend navigation keys, not backend URLs. Gmail source selection is complete only when every currently connected Gmail account has at least one selected sender or label; reconnect-required connections remain separately visible. Sender/label totals count selections per connection, so the same address selected on two accounts counts twice. Calendar is optional; its `setupStatus` distinguishes `connected`, `selection_incomplete`, `reconnect_required`, and `not_connected`. Summary defaults do not count as configured until the user saves them.
+Setup is complete when the account is verified and the user is associated with a household as its owner or accepted co-parent, matching AC22. Family members, Gmail connection/source selection, Calendar, and summary preferences remain optional. `setup.steps` lists each step and whether it is required; `setup.complete` reflects only required steps. `setup.incompleteSteps` contains up to five actionable incomplete steps in stable priority order. IDs and `navigationId` values are frontend navigation keys, not backend URLs. Gmail source selection is complete only when every currently connected Gmail account has at least one selected sender or label; reconnect-required connections remain separately visible. Sender/label totals count selections per connection, so the same address selected on two accounts counts twice. Calendar is optional; its `setupStatus` distinguishes `connected`, `selection_incomplete`, `reconnect_required`, and `not_connected`. Summary defaults do not count as configured until the user saves them.
 
 Owners receive their latest co-parent membership and invitation status without invitation email addresses or tokens. Accepted co-parents see the shared household and family-member count, but not owner invitation details. Removed or pending co-parents receive a household object with null ID/name/role, zero members, and no co-parent details. Gmail/Calendar connection arrays and summary preferences are always filtered to the authenticated user. Connection arrays contain only IDs, statuses, and selected counts; token data is never read for dashboard responses.
 
@@ -838,7 +832,7 @@ All endpoints require the authenticated ParentSOS session cookie (`parentsos.sid
 | --- | --- | --- |
 | `GET /api/integrations/calendar/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/authorize-write` | `302` to explicit incremental Google consent for `calendar.events` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED` / `CALENDAR_WRITE_ALREADY_AUTHORIZED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
-| `GET /api/integrations/calendar/callback` | `200` HTML completion page; posts safe status to a correlated popup and closes it, or returns same-tab users to ParentSOS | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED` / `CALENDAR_WRITE_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `403 CALENDAR_WRITE_SCOPE_MISSING`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/calendar/callback` | `200` safe completion HTML; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED` / `CALENDAR_WRITE_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `403 CALENDAR_WRITE_SCOPE_MISSING`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections` | `200` with connection summaries and selected IDs | `401 UNAUTHENTICATED`, `500 CALENDAR_CONNECTIONS_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/calendars` | `200` with available calendar `id`, `summary`, `primary`, `timeZone`, and `accessRole` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDARS_LIST_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections/:id/selected-calendars` | `200` with `{ "data": { "calendarIds": ["primary"] } }` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_SELECTION_FAILED` |

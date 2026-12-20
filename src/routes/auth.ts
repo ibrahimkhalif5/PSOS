@@ -198,7 +198,6 @@ authRouter.post('/api/auth/login', requireAuthorizedOrigin, async (req, res) => 
 
     await regenerateSession(req);
     req.session.userId = result.user.id;
-    req.session.authenticatedAt = Date.now();
     await saveSession(req);
 
     return res.status(200).json({ data: { user: result.user } });
@@ -260,8 +259,17 @@ authRouter.post('/api/auth/google', requireAuthorizedOrigin, async (req, res) =>
         }
       });
     }
+    if (result.status === 'configuration-mismatch') {
+      return res.status(503).json({
+        error: {
+          code: 'GOOGLE_SIGN_IN_CONFIGURATION',
+          message: 'Google sign-in is not configured correctly. Please contact support.'
+        }
+      });
+    }
     if (
       result.status === 'configuration-missing' ||
+      result.status === 'verification-unavailable' ||
       result.status === 'policy-configuration-missing'
     ) {
       return res.status(503).json({
@@ -274,7 +282,10 @@ authRouter.post('/api/auth/google', requireAuthorizedOrigin, async (req, res) =>
 
     await regenerateSession(req);
     req.session.userId = result.user.id;
-    req.session.authenticatedAt = Date.now();
+    req.session.googleAuthentication = {
+      userId: result.user.id,
+      authenticatedAt: Date.now()
+    };
     await saveSession(req);
 
     return res.status(200).json({
@@ -345,8 +356,16 @@ authRouter.post(
       const result = await requestAccountDeletion(
         req.session.userId,
         validation.value,
-        req.session.authenticatedAt
+        req.session.googleAuthentication
       );
+      if (result.status === 'google-reauthentication-required') {
+        return res.status(403).json({
+          error: {
+            code: 'GOOGLE_REAUTHENTICATION_REQUIRED',
+            message: 'Sign in again with the same Google account before deleting your account.'
+          }
+        });
+      }
       if (result.status === 'reauthentication-required') {
         return res.status(403).json({
           error: {

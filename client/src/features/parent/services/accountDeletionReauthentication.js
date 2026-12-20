@@ -53,18 +53,15 @@ export function hasRecentAuthentication(
 export function getAccountDeletionResumeState(value) {
   if (!value || typeof value !== 'object') return null
   if (!allowedDeletionScopes.has(value.scope) || !allowedDeletionReasons.has(value.reason)) return null
-  const reasonExplanation = typeof value.reasonExplanation === 'string'
-    ? value.reasonExplanation.trim()
-    : ''
-  if (value.reason === 'other' && (
-    !reasonExplanation ||
-    reasonExplanation.length > 1000
-  )) return null
   return {
     scope: value.scope,
     reason: value.reason,
+    ...(value.reason === 'other' &&
+    typeof value.explanation === 'string' &&
+    value.explanation.length <= 2_000
+      ? { explanation: value.explanation }
+      : {}),
     deletionConfirmed: value.deletionConfirmed === true,
-    ...(value.reason === 'other' ? { reasonExplanation } : {}),
   }
 }
 
@@ -87,4 +84,10 @@ export function getAccountDeletionReauthenticationNavigation(location, deletionS
 
 export function requiresCurrentPassword(registrationMethod) {
   return registrationMethod === 'email_password'
+}
+
+export function requiresGoogleAccountDeletionReauthentication(error, registrationMethod) {
+  return registrationMethod === 'google' &&
+    (error?.code === 'GOOGLE_REAUTHENTICATION_REQUIRED' ||
+      error?.code === 'RECENT_AUTHENTICATION_REQUIRED')
 }

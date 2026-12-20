@@ -199,7 +199,7 @@ describe('Gmail OAuth provider flow', () => {
     expect(JSON.stringify(failure)).not.toContain('private-token');
   });
 
-  it('rejects a token exchange that lacks the requested read-only scope', async () => {
+  it('classifies a token exchange that lacks the requested read-only scope', async () => {
     getTokenMock.mockResolvedValue({
       tokens: { access_token: 'access-token', scope: 'openid email' }
     });
@@ -209,9 +209,11 @@ describe('Gmail OAuth provider flow', () => {
         '65f1a4b2c3d4e5f678901234',
         'authorization-code'
       )
-    ).rejects.toThrow(
-      'Google did not grant the required Gmail read-only scope.'
-    );
+    ).rejects.toMatchObject({
+      name: 'OAuthCallbackFailure',
+      stage: 'scope_validation',
+      message: 'Google did not grant the required Gmail read-only scope.'
+    });
     expect(getProfileMock).not.toHaveBeenCalled();
   });
 });

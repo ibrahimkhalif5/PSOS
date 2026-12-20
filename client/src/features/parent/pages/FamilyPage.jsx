@@ -6,8 +6,11 @@ import { createFamilyMember, deleteFamilyMember, getFamilyMember, listFamilyMemb
 import { getDashboardData } from '../services/dashboardService'
 import { acceptHouseholdInvitation, cancelHouseholdInvitation, createHouseholdInvitation, getHouseholdInvitationStatus, removeHouseholdCoParent } from '../services/invitationService'
 import { getPendingInvitations, getVisibleInvitationHistory, isPendingInvitationForRemovedCoParent } from '../services/invitationPresentation'
+import { createHouseholdInvitationUnlessSelf, SELF_INVITATION_MESSAGE } from '../services/householdInvitationValidation'
+import { createFamilyMemberTransferAction } from './familyMemberRemovalCopy'
 import { dismissToast, showError, showLoading, updateToast } from '../../../components/ui/notifications/toastService'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
+import './FamilyPage.css'
 
 const emptyMember = { name: '', nickname: '', relationship: 'child', school: '' }
 const relationships = ['child', 'partner', 'parent', 'self', 'other']
@@ -24,6 +27,18 @@ function formatDate(value) {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
+}
+
+function getFamilyErrorMessage(error, fallback) {
+  if (error.status === 401) return 'Your session has ended. Sign in again and retry.'
+  if (error.status === 403) return 'You do not have permission to make this household change. Contact the household owner.'
+  if (error.status === 429) return 'Too many requests. Wait a moment and try again.'
+  if (error.status === 400 && error.details && typeof error.details === 'object') {
+    const details = Object.values(error.details).filter((value) => typeof value === 'string').join(' ')
+    if (details) return details
+  }
+  if (error.status === 400) return 'Check the information and try again.'
+  return fallback
 }
 
 async function fetchFamilyData() {
@@ -49,6 +64,7 @@ export default function FamilyPage() {
   const [notice, setNotice] = useState('')
   const [confirmation, setConfirmation] = useState(null)
   const [householdRole, setHouseholdRole] = useState(null)
+  const [authenticatedEmail, setAuthenticatedEmail] = useState('')
   const [invitationStatus, setInvitationStatus] = useState(null)
   const [invitationLoading, setInvitationLoading] = useState(true)
   const [invitationEmail, setInvitationEmail] = useState('')
@@ -77,9 +93,11 @@ export default function FamilyPage() {
     setInvitationLoading(true)
     setInvitationError('')
     setInvitationStatus(null)
+    setAuthenticatedEmail('')
     try {
       const dashboard = await getDashboardData()
       if (requestId !== sharingRequestId.current) return
+      setAuthenticatedEmail(dashboard.account?.email || '')
       const role = dashboard.household?.role || null
       setHouseholdRole(role)
       if (role !== 'owner') {
@@ -89,7 +107,7 @@ export default function FamilyPage() {
       if (requestId === sharingRequestId.current) setInvitationStatus(status)
     } catch (requestError) {
       if (requestId === sharingRequestId.current) {
-        setInvitationError(requestError.message)
+        setInvitationError(getFamilyErrorMessage(requestError, 'Co-parent invitation details could not load. Refresh the page and try again.'))
         if (requestError.status === 401) setHouseholdRole(null)
       }
     } finally {
@@ -108,8 +126,9 @@ export default function FamilyPage() {
         setHousehold(null)
         setFamily([])
       } else {
-        setError(requestError.message)
-        showError('Household Lookup Failed', requestError.message, { id: 'family-initial-load-error' })
+        const message = getFamilyErrorMessage(requestError, 'Your household could not load. Check your connection and try again.')
+        setError(message)
+        showError('Household Could Not Be Loaded', message, { id: 'family-initial-load-error' })
       }
     } finally {
       setLoading(false)
@@ -129,8 +148,9 @@ export default function FamilyPage() {
         setHousehold(null)
         setFamily([])
       } else {
-        setError(requestError.message)
-        showError('Household Lookup Failed', requestError.message, { id: 'family-initial-load-error' })
+        const message = getFamilyErrorMessage(requestError, 'Your household could not load. Check your connection and try again.')
+        setError(message)
+        showError('Household Could Not Be Loaded', message, { id: 'family-initial-load-error' })
       }
     }).finally(() => {
       if (active) setLoading(false)
@@ -167,8 +187,9 @@ export default function FamilyPage() {
       setFormOpen(true)
       dismissToast(toastId)
     } catch (requestError) {
-      setError(requestError.message)
-      updateToast(toastId, 'error', 'Family Member Lookup Failed', requestError.message)
+      const message = getFamilyErrorMessage(requestError, 'Family member details could not load. Refresh the page and try again.')
+      setError(message)
+      updateToast(toastId, 'error', 'Family Member Details Could Not Be Loaded', message)
     } finally {
       setBusy(false)
     }
@@ -205,8 +226,9 @@ export default function FamilyPage() {
       setFormOpen(false)
       await loadFamily()
     } catch (requestError) {
-      const details = requestError.details ? Object.values(requestError.details).join(' ') : ''
-      const message = [requestError.message, details].filter(Boolean).join(' ')
+      const message = getFamilyErrorMessage(requestError, editingId
+        ? 'Family member details could not be saved. Please try again.'
+        : 'Family member could not be added. Please try again.')
       setError(message)
       updateToast(toastId, 'error', editingId ? 'Family Member Update Failed' : 'Family Member Add Failed', message)
     } finally {
@@ -229,8 +251,9 @@ export default function FamilyPage() {
       updateToast(toastId, 'success', 'Family Member Removed', `${member.name} was removed from your household.`)
       await loadFamily()
     } catch (requestError) {
-      setError(requestError.message)
-      updateToast(toastId, 'error', 'Family Member Removal Failed', requestError.message)
+      const message = getFamilyErrorMessage(requestError, 'Family member could not be removed. Please try again.')
+      setError(message)
+      updateToast(toastId, 'error', 'Family Member Could Not Be Removed', message)
     } finally {
       setBusy(false)
     }
@@ -261,16 +284,28 @@ export default function FamilyPage() {
     setInvitationBusy(true)
     const toastId = showLoading('Sending invitation…', 'Creating a secure household invitation.')
     try {
-      const invitation = await createHouseholdInvitation(email)
+      const result = await createHouseholdInvitationUnlessSelf(
+        email,
+        account?.email || authenticatedEmail,
+        createHouseholdInvitation,
+      )
+      if (result.status === 'self-invitation') {
+        setInvitationError(SELF_INVITATION_MESSAGE)
+        updateToast(toastId, 'error', 'Invitation Could Not Be Sent', SELF_INVITATION_MESSAGE)
+        return
+      }
+      const invitation = result.invitation
       setInvitationEmail('')
       updateToast(toastId, 'success', 'Invitation Sent', `An invitation was sent to ${invitation.email}.`)
       await loadHouseholdSharing()
     } catch (requestError) {
-      const message = requestError.status === 503
+      const message = requestError.code === 'SELF_INVITATION_NOT_ALLOWED'
+        ? SELF_INVITATION_MESSAGE
+        : requestError.status === 503
         ? 'The invitation could not be emailed. Check that invitation email delivery is configured.'
         : requestError.code === 'HOUSEHOLD_INVITATION_CONFLICT'
           ? 'There is already an active invitation or co-parent connection for this household. Cancel the pending invitation below or remove the current co-parent before trying again.'
-          : requestError.message
+          : getFamilyErrorMessage(requestError, 'The invitation could not be sent. Check the email address and try again.')
       if (requestError.code === 'HOUSEHOLD_INVITATION_CONFLICT') await loadHouseholdSharing()
       setInvitationError(message)
       updateToast(toastId, 'error', 'Invitation Could Not Be Sent', message)
@@ -291,7 +326,7 @@ export default function FamilyPage() {
     } catch (requestError) {
       const message = requestError.status === 409
         ? 'This invitation is no longer active. Invitation history has been refreshed; contact support if its status still looks incorrect.'
-        : requestError.message
+        : getFamilyErrorMessage(requestError, 'The invitation could not be cancelled. Refresh the invitation list and try again.')
       if (requestError.status === 409) await loadHouseholdSharing()
       setInvitationError(message)
       updateToast(toastId, 'error', 'Invitation Could Not Be Cancelled', message)
@@ -309,8 +344,9 @@ export default function FamilyPage() {
       updateToast(toastId, 'success', 'Co-parent Removed', 'Household access was removed.')
       await Promise.all([loadFamily(), loadHouseholdSharing()])
     } catch (requestError) {
-      setInvitationError(requestError.message)
-      updateToast(toastId, 'error', 'Co-parent Could Not Be Removed', requestError.message)
+      const message = getFamilyErrorMessage(requestError, 'Co-parent access could not be removed. Please try again.')
+      setInvitationError(message)
+      updateToast(toastId, 'error', 'Co-parent Could Not Be Removed', message)
     } finally {
       setInvitationBusy(false)
     }
@@ -342,7 +378,7 @@ export default function FamilyPage() {
             ? 'This invitation is invalid, expired, cancelled, or already used.'
             : requestError.code === 'HOUSEHOLD_MEMBERSHIP_CONFLICT'
               ? 'This account or household already has another household membership.'
-              : requestError.message
+              : getFamilyErrorMessage(requestError, 'The invitation could not be accepted. Try again or ask the owner to send a new one.')
       setAcceptanceError(message)
       updateToast(toastId, 'error', 'Invitation Could Not Be Accepted', message)
     } finally {
@@ -368,8 +404,7 @@ export default function FamilyPage() {
       await loadFamily()
       await loadHouseholdSharing()
     } catch (requestError) {
-      const details = requestError.details ? Object.values(requestError.details).join(' ') : ''
-      const message = [requestError.message, details].filter(Boolean).join(' ')
+      const message = getFamilyErrorMessage(requestError, 'Your household could not be created. Please try again.')
       setError(message)
       updateToast(toastId, 'error', 'Household Creation Failed', message)
     } finally {
@@ -431,7 +466,7 @@ export default function FamilyPage() {
                 {inconsistentPendingInvitations.length > 0 && <p className="parent-inline-notice" role="status">An older invitation for this removed parent is still listed as pending. Cancel it below before sending a new invitation.</p>}
                 <form className="household-invitation-form" onSubmit={sendInvitation}>
                   <label htmlFor="coparent-email">Invite another parent by email</label>
-                  <div className="invite-input-row"><input id="coparent-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} placeholder="name@example.ca" maxLength={254} required disabled={invitationBusy || invitationLoading} /><button className="button small-parent-button" type="submit" disabled={invitationBusy || invitationLoading}>{invitationBusy ? 'Sending…' : 'Invite parent'}</button></div>
+                  <div className="invite-input-row"><input id="coparent-email" type="email" value={invitationEmail} onChange={(event) => { setInvitationEmail(event.target.value); setInvitationError('') }} placeholder="name@example.ca" maxLength={254} required disabled={invitationBusy || invitationLoading} /><button className="button small-parent-button" type="submit" disabled={invitationBusy || invitationLoading}>{invitationBusy ? 'Sending…' : 'Invite parent'}</button></div>
                 </form>
               </>}
             <details className="household-invitation-history" open={pendingInvitations.length > 0}>
@@ -477,8 +512,15 @@ export default function FamilyPage() {
     {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
     {notice && <p className="parent-inline-notice" role="status">{notice}</p>}
     <ConfirmDialog
+      className="parent-glass-dialog"
       open={Boolean(confirmation)}
       onOpenChange={(open) => { if (!open) setConfirmation(null) }}
+      secondaryAction={confirmation?.kind === 'delete'
+        ? createFamilyMemberTransferAction((message) => {
+          setError('')
+          setNotice(message)
+        })
+        : undefined}
       eyebrow={confirmation?.kind === 'delete' ? 'Remove family member' : confirmation?.kind === 'create' ? 'Add family member' : confirmation?.kind === 'cancel-invitation' ? 'Cancel invitation' : confirmation?.kind === 'remove-coparent' ? 'Remove co-parent' : 'Update family member'}
       title={confirmation?.kind === 'delete' ? `Delete ${confirmation.member.name} from your family?` : confirmation?.kind === 'create' ? `Add ${confirmation?.name || 'this member'} to your family?` : confirmation?.kind === 'cancel-invitation' ? `Cancel the invitation to ${confirmation.invitation.email}?` : confirmation?.kind === 'remove-coparent' ? 'Remove this co-parent from the household?' : `Save changes to ${confirmation?.name || 'this member'}'s details?`}
       description={confirmation?.kind === 'delete'

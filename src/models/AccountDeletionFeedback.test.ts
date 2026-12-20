@@ -1,42 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import {
-  AccountDeletionFeedbackModel,
-  accountDeletionFeedbackSchema
-} from './AccountDeletionFeedback.js';
+import { AccountDeletionFeedbackModel } from './AccountDeletionFeedback.js';
 
-describe('AccountDeletionFeedback model', () => {
-  it('stores bounded feedback without an account reference', async () => {
+describe('account deletion feedback schema', () => {
+  it('stores anonymous feedback with a bounded explanation and no user reference', async () => {
     const feedback = new AccountDeletionFeedbackModel({
       scope: 'account',
       reason: 'other',
-      reasonExplanation: '  A brief explanation.  '
+      explanation: 'A brief explanation.',
+      submittedAt: new Date('2026-12-18T12:00:00.000Z')
     });
 
     await expect(feedback.validate()).resolves.toBeUndefined();
-    expect(feedback.reasonExplanation).toBe('A brief explanation.');
     expect(feedback.toObject()).not.toHaveProperty('userId');
-    expect(accountDeletionFeedbackSchema.path('userId')).toBeUndefined();
-    expect(accountDeletionFeedbackSchema.options.timestamps).toBe(true);
-    expect(accountDeletionFeedbackSchema.options.collection).toBe(
-      'account_deletion_feedback'
-    );
+    expect(feedback.toObject()).not.toHaveProperty('email');
   });
 
-  it('requires Other explanations and rejects invalid feedback values', async () => {
-    const missingExplanation = new AccountDeletionFeedbackModel({
-      scope: 'account',
-      reason: 'other'
-    });
+  it('rejects unsupported reasons and overlong explanations', async () => {
     const invalidReason = new AccountDeletionFeedbackModel({
       scope: 'account',
-      reason: 'free_text'
+      reason: 'free_text',
+      submittedAt: new Date()
+    });
+    const longExplanation = new AccountDeletionFeedbackModel({
+      scope: 'account',
+      reason: 'other',
+      explanation: 'x'.repeat(2_001),
+      submittedAt: new Date()
     });
 
-    await expect(missingExplanation.validate()).rejects.toMatchObject({
-      errors: { reasonExplanation: expect.anything() }
-    });
-    await expect(invalidReason.validate()).rejects.toMatchObject({
-      errors: { reason: expect.anything() }
-    });
+    await expect(invalidReason.validate()).rejects.toHaveProperty(
+      'errors.reason'
+    );
+    await expect(longExplanation.validate()).rejects.toHaveProperty(
+      'errors.explanation'
+    );
   });
 });

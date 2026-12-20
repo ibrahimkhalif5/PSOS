@@ -167,6 +167,29 @@ describe('POST /api/auth/google', () => {
     expect(currentUser.body).toEqual({ data: { user } });
   });
 
+  it('creates the same authenticated session for a returning Google user without consent fields', async () => {
+    authenticateWithGoogleMock.mockResolvedValue({
+      status: 'authenticated',
+      user,
+      isNewUser: false
+    });
+    getAuthenticatedUserProfileMock.mockResolvedValue(user);
+    const client = request.agent(app);
+
+    const signIn = await client
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send({ credential: 'fresh-returning-google-id-token' });
+
+    expect(signIn.status).toBe(200);
+    expect(signIn.body).toEqual({ data: { user, isNewUser: false } });
+    expect(String(signIn.headers['set-cookie'])).toContain('parentsos.sid=');
+    expect(authenticateWithGoogleMock).toHaveBeenCalledWith({
+      credential: 'fresh-returning-google-id-token'
+    });
+    expect((await client.get('/api/auth/me')).body).toEqual({ data: { user } });
+  });
+
   it('rejects unapproved origins and invalid request shapes', async () => {
     const unapprovedOrigin = await request(app)
       .post('/api/auth/google')
@@ -190,6 +213,8 @@ describe('POST /api/auth/google', () => {
     ['account-conflict', 409, 'GOOGLE_ACCOUNT_CONFLICT'],
     ['profile-incomplete', 400, 'GOOGLE_PROFILE_INCOMPLETE'],
     ['configuration-missing', 503, 'GOOGLE_SIGN_IN_UNAVAILABLE'],
+    ['configuration-mismatch', 503, 'GOOGLE_SIGN_IN_CONFIGURATION'],
+    ['verification-unavailable', 503, 'GOOGLE_SIGN_IN_UNAVAILABLE'],
     ['policy-configuration-missing', 503, 'GOOGLE_SIGN_IN_UNAVAILABLE']
   ])('returns a controlled response for %s', async (status, httpStatus, code) => {
     authenticateWithGoogleMock.mockResolvedValue({ status });
@@ -919,87 +944,114 @@ describe('/api/auth/account-deletion', () => {
     expect(requestAccountDeletionMock).toHaveBeenCalledWith(
       user.id,
       body,
-      expect.any(Number)
+      undefined
     );
   });
 
-  it('passes the Other explanation through the account-deletion API', async () => {
+  it('forwards a validated Other explanation to the deletion service', async () => {
     requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
     const client = await signedInClient();
-    const requestBody = {
-      confirmDeletion: true,
-      scope: 'account',
+    const deletionBody = {
+      ...body,
       reason: 'other',
-      reasonExplanation: 'The service did not meet my needs.',
-      currentPassword: body.currentPassword
+      explanation: 'A brief explanation.'
     };
 
     const response = await client
       .post('/api/auth/account-deletion')
       .set('Origin', 'http://localhost:3000')
-      .send(requestBody);
+      .send(deletionBody);
 
     expect(response.status).toBe(200);
     expect(requestAccountDeletionMock).toHaveBeenCalledWith(
       user.id,
-      requestBody,
-      expect.any(Number)
+      deletionBody,
+      undefined
     );
   });
 
-  it('rejects Other without an explanation before calling deletion service', async () => {
-    const client = await signedInClient();
-
-    const response = await client
-      .post('/api/auth/account-deletion')
-      .set('Origin', 'http://localhost:3000')
-      .send({
-        ...body,
-        reason: 'other'
+  it.each([undefined, ''])(
+    'records verified Google authentication for deletion requests with password %s',
+    async (currentPassword) => {
+      authenticateWithGoogleMock.mockResolvedValue({
+        status: 'authenticated',
+        user,
+        isNewUser: false
       });
+      requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+      const client = request.agent(app);
+      const login = await client
+        .post('/api/auth/google')
+        .set('Origin', 'http://localhost:3000')
+        .send({
+          credential: 'synthetic-google-id-token',
+          ageConfirmed: true,
+          acceptTermsOfService: true,
+          acceptPrivacyPolicy: true
+        });
+      expect(login.status).toBe(200);
 
-    expect(response.status).toBe(400);
-    expect(response.body.error.details.reasonExplanation).toBeDefined();
-    expect(requestAccountDeletionMock).not.toHaveBeenCalled();
-  });
+      const response = await client
+        .post('/api/auth/account-deletion')
+        .set('Origin', 'http://localhost:3000')
+        .send({
+          confirmDeletion: true,
+          scope: 'account',
+          reason: 'privacy_concerns',
+          ...(currentPassword === undefined ? {} : { currentPassword })
+        });
 
-  it('records recent authentication for Google-only deletion requests', async () => {
+      expect(response.status).toBe(200);
+      expect(requestAccountDeletionMock).toHaveBeenCalledWith(
+        user.id,
+        {
+          confirmDeletion: true,
+          scope: 'account',
+          reason: 'privacy_concerns',
+          ...(currentPassword === undefined ? {} : { currentPassword })
+        },
+        { userId: user.id, authenticatedAt: expect.any(Number) }
+      );
+    }
+  );
+
+  it('does not carry Google authentication into a subsequent password session', async () => {
     authenticateWithGoogleMock.mockResolvedValue({
       status: 'authenticated',
       user,
       isNewUser: false
     });
-    requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
+    const otherUser = { ...user, id: '65f1a4b2c3d4e5f678901236' };
+    authenticateUserMock.mockResolvedValue({
+      status: 'authenticated',
+      user: otherUser
+    });
+    requestAccountDeletionMock.mockResolvedValue({
+      status: 'google-reauthentication-required'
+    });
+
     const client = request.agent(app);
-    const login = await client
+    await client
       .post('/api/auth/google')
       .set('Origin', 'http://localhost:3000')
-      .send({
-        credential: 'synthetic-google-id-token',
-        ageConfirmed: true,
-        acceptTermsOfService: true,
-        acceptPrivacyPolicy: true
-      });
-    expect(login.status).toBe(200);
+      .send({ credential: 'synthetic-google-id-token' });
+    const passwordLogin = await client
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: otherUser.email, password: body.currentPassword });
+    expect(passwordLogin.status).toBe(200);
 
-    const response = await client
+    const deletion = await client
       .post('/api/auth/account-deletion')
       .set('Origin', 'http://localhost:3000')
-      .send({
-        confirmDeletion: true,
-        scope: 'account',
-        reason: 'privacy_concerns'
-      });
+      .send(body);
 
-    expect(response.status).toBe(200);
-    expect(requestAccountDeletionMock).toHaveBeenCalledWith(
-      user.id,
-      {
-        confirmDeletion: true,
-        scope: 'account',
-        reason: 'privacy_concerns'
-      },
-      expect.any(Number)
+    expect(deletion.status).toBe(403);
+    expect(deletion.body.error.code).toBe('GOOGLE_REAUTHENTICATION_REQUIRED');
+    expect(requestAccountDeletionMock).toHaveBeenLastCalledWith(
+      otherUser.id,
+      body,
+      undefined
     );
   });
 
@@ -1040,6 +1092,7 @@ describe('/api/auth/account-deletion', () => {
 
   it.each([
     ['reauthentication-required', 403, 'RECENT_AUTHENTICATION_REQUIRED'],
+    ['google-reauthentication-required', 403, 'GOOGLE_REAUTHENTICATION_REQUIRED'],
     ['invalid-credentials', 401, 'INVALID_CREDENTIALS'],
     ['household-owner-required', 403, 'HOUSEHOLD_OWNER_REQUIRED'],
     ['coparent-account', 403, 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED'],

@@ -155,7 +155,7 @@
 
 - Objective: Provide a session-scoped dashboard combining existing account, household, integration, and summary preference state.
 - Work completed: Added a read-only dashboard service and authenticated `GET /api/dashboard/me`. It uses current household access, member counts, per-User Gmail/Calendar connections, and summary preference previews without provider calls or a dashboard model. Removed or pending co-parents receive no shared-household data.
-- Setup rules: Per Slide 27, a verified account is the only required setup step; other setup tasks are optional. Future ingestion/action sections return explicit `not_implemented` states rather than fabricated empty activity.
+- Setup rules at initial implementation followed Slide 27: a verified account was the only required setup step. UAT-107 / AC22 clarifies that a verified account must also be associated with a household; family members, integrations, and preferences remain optional. Future ingestion/action sections return explicit `not_implemented` states rather than fabricated empty activity.
 - Postman: Added owner, active co-parent, and unauthenticated dashboard requests with response assertions.
 - Documentation: Added response contract, owner/co-parent rules, completion criteria, incomplete-user and completed-owner response examples, and frontend mapping guidance.
 - Verification: `npm run typecheck` and `npm run build` passed; `npm test` passed 47 files and 295 tests. Dashboard Postman requests, scripts, session sequence, and environment JSON validated; `git diff --check` passed.

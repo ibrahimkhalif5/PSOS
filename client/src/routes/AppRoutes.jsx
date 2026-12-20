@@ -19,6 +19,7 @@ import ConnectedAccountsPage from '../features/parent/pages/ConnectedAccountsPag
 import PreferencesPage from '../features/parent/pages/PreferencesPage'
 import AccountSettingsPage from '../features/parent/pages/AccountSettingsPage'
 import NavigationPlaceholderPage from '../features/parent/pages/NavigationPlaceholderPage'
+import AIAnalysisPage from '../features/parent/pages/AIAnalysisPage'
 import ParentLayout from '../components/layouts/ParentLayout'
 import ParentProtectedRoute from './ParentProtectedRoute'
 import { LegalInformationPage } from '../features/public/pages/LegalInformationPage'
@@ -77,8 +78,9 @@ export default function AppRoutes() {
         <Route path="dashboard" element={<ParentDashboard />} />
         <Route path="family" element={<FamilyPage />} />
         <Route path="calendar" element={<CalendarPage />} />
-        <Route path="actions" element={<NavigationPlaceholderPage icon={ClipboardCheck} title="Action Center" description="A place for family follow-ups." unavailableMessage="No action items or notifications are currently provided here." />} />
-        <Route path="documents" element={<NavigationPlaceholderPage icon={Files} title="Documents & Forms" description="A place for family documents and forms." unavailableMessage="Document storage and uploads are not currently available. No files are displayed here." />} />
+        <Route path="actions" element={<NavigationPlaceholderPage icon={ClipboardCheck} title="Action Center" description="Find and review documents, forms, flyers, and other items shared with your household." unavailableMessage="This is where shared items will appear. Sharing and review actions are not available yet, so no items are shown." nextStep="You can manage family members and co-parent invitations in My Family." nextStepTo="/parent/family" nextStepLabel="Open My Family" />} />
+        <Route path="documents" element={<NavigationPlaceholderPage icon={Files} title="Documents & Forms" description="View and manage your family’s documents and forms." unavailableMessage="Uploads, storage, text extraction, and AI review are not available in this version. No files or analysis results are shown." />} />
+        <Route path="ai-analysis" element={<AIAnalysisPage />} />
         <Route path="accounts" element={<ConnectedAccountsPage />} />
         <Route path="preferences" element={<PreferencesPage />} />
         <Route path="settings" element={<AccountSettingsPage />} />

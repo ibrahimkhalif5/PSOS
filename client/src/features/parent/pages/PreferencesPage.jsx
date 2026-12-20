@@ -26,9 +26,9 @@ function getTimeZones() {
 function formatApiError(error) {
   const details = error.details ? Object.values(error.details).join(' ') : ''
   if (error.status === 401) return 'Your session has expired. Sign in again to save preferences.'
-  if (error.status === 403) return error.message || 'This request was not allowed. Refresh the page and try again.'
-  if (error.status === 400) return [error.message, details].filter(Boolean).join(' ')
-  return error.message || 'Summary preferences could not be loaded.'
+  if (error.status === 403) return 'You do not have permission to update these preferences.'
+  if (error.status === 400) return details || 'Review your summary preferences and try again.'
+  return 'Summary preferences could not load. Check your connection and try again.'
 }
 
 function formatPreview(value) {
@@ -126,7 +126,7 @@ export default function PreferencesPage() {
   const preview = formatPreview(nextSummaryAt)
 
   return <div className="parent-subpage">
-    <div className="parent-page-heading"><div><p className="parent-eyebrow">MAKE IT WORK FOR YOUR FAMILY</p><h1>Summary preferences</h1><p>Choose your preferred summary cadence and save the values to your account.</p></div><span className="sample-pill">{configured === true ? 'SAVED PREFERENCES' : configured === false ? 'DEFAULT PREFERENCES' : 'CURRENT VALUES'}</span></div>
+    <div className="parent-page-heading"><div><p className="parent-eyebrow">MAKE IT WORK FOR YOUR FAMILY</p><h1>Summary preferences</h1><p>Save your preferred summary timing. Delivery is not active yet.</p></div><span className="sample-pill">{configured === true ? 'SAVED PREFERENCES' : configured === false ? 'DEFAULT PREFERENCES' : 'CURRENT VALUES'}</span></div>
     {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
     {notice && <p className="parent-inline-notice" role="status">{notice}</p>}
     <form className="parent-preferences-form" onSubmit={save}>

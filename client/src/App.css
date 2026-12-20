@@ -96,3 +96,35 @@ footer { background:#2f4645; color:#dce7e1; padding:63px 0 26px; }.footer-main {
   .legal-policy p,
   .legal-policy li { font-size: 14px; line-height: 1.75; }
 }
+
+/* Restrained glass surface for the public navigation. */
+.navbar {
+  top: 12px;
+  width: min(1120px, calc(100% - 48px));
+  margin: 14px auto 0;
+  border: 1px solid rgba(255, 255, 255, .86);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .82);
+  box-shadow: 0 12px 32px rgba(45, 70, 65, .10), inset 0 1px 0 rgba(255, 255, 255, .92);
+  backdrop-filter: blur(16px) saturate(125%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+}
+
+@media (max-width: 700px) {
+  .navbar {
+    width: calc(100% - 24px);
+    margin-top: 10px;
+    border-radius: 15px;
+  }
+
+  .nav-inner { height: 64px; }
+  .nav-links {
+    top: calc(100% + 8px);
+    border: 1px solid rgba(221, 231, 226, .9);
+    border-radius: 15px;
+    background: rgba(255, 255, 255, .96);
+    box-shadow: 0 14px 30px rgba(45, 70, 65, .12);
+    backdrop-filter: blur(14px) saturate(120%);
+    -webkit-backdrop-filter: blur(14px) saturate(120%);
+  }
+}

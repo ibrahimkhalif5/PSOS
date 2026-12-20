@@ -51,7 +51,7 @@ export async function completeGmailAuthorization(
   }
   if (!tokens.scope?.split(/\s+/).includes(gmailReadonlyScope)) {
     throw new OAuthCallbackFailure(
-      'token_validation',
+      'scope_validation',
       'Google did not grant the required Gmail read-only scope.'
     );
   }

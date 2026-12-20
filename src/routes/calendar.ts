@@ -3,14 +3,14 @@ import { Router } from 'express';
 import { Types } from 'mongoose';
 import { CalendarOAuthConfigurationError } from '../config/env.js';
 import { logger } from '../lib/logger.js';
+import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
+import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
 import {
   isValidOAuthPopupId,
   sendOAuthCallbackFailure,
   sendOAuthCallbackSuccess,
   setOAuthPopupResponsePolicy
-} from '../lib/oauthCallbackPage.js';
-import { createOAuthState, matchesOAuthState } from '../lib/oauthState.js';
-import { requireAuthorizedOrigin } from '../lib/requestOrigin.js';
+} from '../services/oauthPopupCompletion.js';
 import {
   disconnectCalendarConnection,
   createCalendarEvent,
@@ -28,7 +28,11 @@ import {
   createCalendarAuthorizationUrl,
   createCalendarWriteAuthorizationUrl
 } from '../services/calendarOAuth.js';
-import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
+import {
+  getOAuthCallbackFailureDetails,
+  getOAuthProviderErrorDetails,
+  OAuthCallbackFailure
+} from '../services/oauthCallbackFailure.js';
 import {
   validateCalendarEventCreateInput,
   validateCalendarEventDeleteInput,
@@ -343,6 +347,7 @@ calendarRouter.get(
 );
 
 calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
+  setOAuthPopupResponsePolicy(res);
   res.set({
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer'
@@ -353,6 +358,8 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
   const popupId = isValidOAuthPopupId(savedState?.popupId)
     ? savedState.popupId
     : undefined;
+  const writeConnectionId =
+    savedState?.intent === 'write' ? savedState.connectionId : undefined;
   if (!isValidUserId(userId)) {
     return sendOAuthCallbackFailure(
       res,
@@ -363,9 +370,6 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       popupId
     );
   }
-  const writeConnectionId =
-    savedState?.intent === 'write' ? savedState.connectionId : undefined;
-
   if (
     !savedState ||
     (savedState.intent === 'write' &&
@@ -398,21 +402,25 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       res,
       'calendar',
       callbackIntent,
-      'CALENDAR_OAUTH_FAILED',
+      'CALENDAR_SESSION_PERSISTENCE_FAILED',
       500,
       popupId
     );
   }
 
   if (typeof req.query.error === 'string') {
+    const providerFailure = getOAuthProviderErrorDetails(
+      'calendar',
+      req.query.error
+    );
     return sendOAuthCallbackFailure(
       res,
       'calendar',
       callbackIntent,
-      writeConnectionId
+      writeConnectionId && providerFailure.code === 'CALENDAR_AUTHORIZATION_CANCELLED'
         ? 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED'
-        : 'CALENDAR_AUTHORIZATION_CANCELLED',
-      400,
+        : providerFailure.code,
+      providerFailure.statusCode,
       popupId
     );
   }
@@ -469,12 +477,14 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         popupId
       );
     }
+    const failure = getOAuthCallbackFailureDetails('calendar', error);
     if (process.env.NODE_ENV === 'development') {
-      const failure =
+      const callbackFailure =
         error instanceof OAuthCallbackFailure ? error : undefined;
       logger.error('Calendar authorization callback failed', {
-        stage: failure?.stage ?? 'unclassified',
-        ...(failure?.diagnostic ?? {})
+        stage: callbackFailure?.stage ?? 'unclassified',
+        code: failure.code,
+        ...(callbackFailure?.diagnostic ?? {})
       });
     } else {
       logger.error('Calendar authorization callback failed');
@@ -483,8 +493,8 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       res,
       'calendar',
       callbackIntent,
-      'CALENDAR_OAUTH_FAILED',
-      502,
+      failure.code,
+      failure.statusCode,
       popupId
     );
 

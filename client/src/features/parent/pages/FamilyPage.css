@@ -1,0 +1,327 @@
+.family-page-grid > .invite-panel {
+  border: 1px solid rgba(255, 255, 255, .9);
+  background:
+    radial-gradient(ellipse at 100% 0, rgba(255, 226, 177, .2), transparent 38%),
+    linear-gradient(145deg, rgba(255, 255, 255, .82), rgba(235, 244, 240, .76));
+  box-shadow: 0 14px 34px rgba(44, 71, 65, .09), inset 0 1px 0 rgba(255, 255, 255, .96);
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+}
+
+.family-page-grid > .invite-panel .invite-icon {
+  width: 43px;
+  height: 43px;
+  border: 1px solid rgba(255, 255, 255, .82);
+  border-radius: 13px;
+  color: #806334;
+  background: linear-gradient(145deg, rgba(255, 246, 224, .95), rgba(244, 224, 185, .78));
+  box-shadow: 0 5px 14px rgba(113, 90, 50, .1), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+
+.family-page-grid > .invite-panel > .parent-eyebrow {
+  color: #657f78;
+  letter-spacing: .11em;
+}
+
+.family-page-grid > .invite-panel > h2 {
+  color: #344c46;
+  font-size: 19px;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel > p:not(.parent-eyebrow) {
+  color: #65746d;
+}
+
+.family-page-grid > .invite-panel .household-detail {
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, .68);
+  border-bottom-color: rgba(215, 229, 222, .68);
+  background: rgba(255, 255, 255, .34);
+}
+
+.family-page-grid > .invite-panel .household-detail:first-of-type {
+  border-radius: 10px 10px 0 0;
+}
+
+.family-page-grid > .invite-panel .household-detail:last-of-type {
+  border-radius: 0 0 10px 10px;
+}
+
+.family-page-grid > .invite-panel .household-detail b {
+  color: #566a62;
+}
+
+.family-page-grid > .invite-panel .household-detail span {
+  min-width: 0;
+  color: #66766e;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel .household-sharing-section {
+  margin-top: 20px;
+  padding: 17px;
+  border: 1px solid rgba(255, 255, 255, .84);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 100% 0, rgba(255, 237, 203, .42), transparent 48%),
+    linear-gradient(145deg, rgba(231, 244, 239, .84), rgba(248, 249, 242, .78));
+  box-shadow: 0 8px 22px rgba(48, 77, 69, .065), inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+.family-page-grid > .invite-panel .household-sharing-heading {
+  margin-bottom: 14px;
+}
+
+.family-page-grid > .invite-panel .household-sharing-heading h3 {
+  color: #365650;
+  font-size: 13px;
+}
+
+.family-page-grid > .invite-panel .household-sharing-heading small {
+  color: #718078;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.family-page-grid > .invite-panel .coparent-summary {
+  align-items: flex-start;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, .86);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+.family-page-grid > .invite-panel .coparent-summary > div {
+  min-width: 0;
+}
+
+.family-page-grid > .invite-panel .coparent-summary b {
+  color: #435b51;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel .coparent-summary small {
+  color: #738178;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel .coparent-summary .account-action {
+  flex: none;
+  margin: 0;
+}
+
+.family-page-grid > .invite-panel .household-invitation-form {
+  gap: 8px;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, .88);
+  border-radius: 12px;
+  color: #53665e;
+  background: rgba(255, 255, 255, .62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .86);
+}
+
+.family-page-grid > .invite-panel .household-invitation-form > label {
+  color: #455e55;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.family-page-grid > .invite-panel .invite-input-row {
+  gap: 8px;
+  margin-top: 0;
+}
+
+.family-page-grid > .invite-panel .invite-input-row input {
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid rgba(121, 155, 143, .34);
+  border-radius: 10px;
+  outline: none;
+  color: #344c46;
+  background: rgba(255, 255, 255, .84);
+  box-shadow: inset 0 1px 2px rgba(48, 77, 69, .035);
+  font-size: 12px;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.family-page-grid > .invite-panel .invite-input-row input::placeholder {
+  color: #8b9992;
+}
+
+.family-page-grid > .invite-panel .invite-input-row input:focus-visible {
+  border-color: #5b9b99;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(75, 146, 145, .16);
+}
+
+.family-page-grid > .invite-panel .invite-input-row input:disabled {
+  color: #77847d;
+  background: rgba(241, 245, 242, .8);
+  cursor: not-allowed;
+}
+
+.family-page-grid > .invite-panel .invite-input-row .small-parent-button {
+  min-height: 43px;
+  flex: none;
+  padding: 0 15px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #568f8a, #3e797b);
+  box-shadow: 0 5px 12px rgba(49, 103, 101, .2), inset 0 1px 0 rgba(255, 255, 255, .22);
+  font-size: 10px;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+
+.family-page-grid > .invite-panel .invite-input-row .small-parent-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, #568f8a, #3e797b);
+  box-shadow: 0 8px 16px rgba(49, 103, 101, .23), inset 0 1px 0 rgba(255, 255, 255, .22);
+  filter: brightness(1.04);
+}
+
+.family-page-grid > .invite-panel .invite-input-row .small-parent-button:focus-visible,
+.family-page-grid > .invite-panel .household-invitation-history button:focus-visible {
+  outline: 3px solid rgba(63, 135, 135, .38);
+  outline-offset: 2px;
+}
+
+.family-page-grid > .invite-panel .invite-input-row .small-parent-button:disabled {
+  opacity: .7;
+  cursor: wait;
+}
+
+.family-page-grid > .invite-panel .household-invitation-history {
+  margin-top: 15px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .82);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .44);
+}
+
+.family-page-grid > .invite-panel .household-invitation-history-summary {
+  min-height: 43px;
+  padding: 0;
+  border-bottom-color: rgba(205, 221, 213, .72);
+  color: #496258;
+  font-size: 10px;
+}
+
+.family-page-grid > .invite-panel .household-invitation-history-count {
+  display: grid;
+  min-width: 23px;
+  height: 23px;
+  place-items: center;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, .85);
+  border-radius: 99px;
+  color: #52736a;
+  background: rgba(224, 239, 232, .84);
+  font-size: 9px;
+}
+
+.family-page-grid > .invite-panel .household-invitation-history-summary svg {
+  color: #648178;
+}
+
+.family-page-grid > .invite-panel .household-invitation-history-content {
+  padding: 4px 0 8px;
+}
+
+.family-page-grid > .invite-panel .household-invitation-row {
+  min-width: 0;
+  padding: 12px 2px;
+  border-top-color: rgba(215, 228, 221, .72);
+}
+
+.family-page-grid > .invite-panel .household-invitation-row > div {
+  min-width: 0;
+}
+
+.family-page-grid > .invite-panel .household-invitation-row b {
+  color: #435b51;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel .household-invitation-row small {
+  color: #738178;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.family-page-grid > .invite-panel .invitation-status {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(234, 239, 231, .88);
+  font-size: 8px;
+}
+
+.family-page-grid > .invite-panel .invitation-pending {
+  color: #80602d;
+  background: rgba(255, 239, 206, .9);
+}
+
+.family-page-grid > .invite-panel .invitation-accepted {
+  color: #426d53;
+  background: rgba(224, 239, 225, .92);
+}
+
+.family-page-grid > .invite-panel .household-invitation-row .account-action {
+  min-height: 32px;
+  flex: none;
+  margin-left: 0;
+  border-color: rgba(163, 187, 176, .55);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .72);
+}
+
+.family-page-grid > .invite-panel .parent-inline-notice {
+  border-color: rgba(184, 209, 195, .62);
+  color: #526b59;
+  background: rgba(239, 247, 237, .77);
+}
+
+@media (max-width: 600px) {
+  .family-page-grid > .invite-panel .household-sharing-section {
+    padding: 13px;
+    border-radius: 13px;
+  }
+
+  .family-page-grid > .invite-panel .household-invitation-form {
+    padding: 12px;
+  }
+
+  .family-page-grid > .invite-panel .invite-input-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .family-page-grid > .invite-panel .invite-input-row .small-parent-button {
+    width: 100%;
+  }
+
+  .family-page-grid > .invite-panel .household-invitation-row {
+    align-items: flex-start;
+  }
+
+  .family-page-grid > .invite-panel .household-invitation-row .account-action {
+    min-height: 30px;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .family-page-grid > .invite-panel .invite-input-row input,
+  .family-page-grid > .invite-panel .invite-input-row .small-parent-button {
+    transition: none;
+  }
+}

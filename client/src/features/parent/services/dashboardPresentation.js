@@ -18,6 +18,10 @@ export function getDashboardPresentation(dashboard, account, now = new Date()) {
   const summary = dashboard.summaryPreferences
   const steps = dashboard.setup?.steps ?? []
   const completeSteps = steps.filter((step) => step.status === 'complete').length
+  const requiredSteps = steps.filter((step) => step.required)
+  const requiredCompleteSteps = requiredSteps.filter((step) => step.status === 'complete').length
+  const requiredTotalSteps = requiredSteps.length
+  const requiredSetupComplete = requiredTotalSteps > 0 && requiredCompleteSteps === requiredTotalSteps
   const latestInvitation = household?.coParent?.latestInvitation
   const displayName = account?.firstName?.trim() || dashboard.account?.displayName?.split(' ')[0]
   const hour = now.getHours()
@@ -90,6 +94,12 @@ export function getDashboardPresentation(dashboard, account, now = new Date()) {
     completeSteps,
     totalSteps: steps.length,
     setupPercent: steps.length ? Math.round((completeSteps / steps.length) * 100) : 0,
+    requiredCompleteSteps,
+    requiredTotalSteps,
+    requiredSetupComplete,
+    requiredSetupPercent: requiredTotalSteps
+      ? Math.round((requiredCompleteSteps / requiredTotalSteps) * 100)
+      : 0,
     activityItems,
     latestInvitation: latestInvitation ? { ...latestInvitation, statusLabel: humanize(latestInvitation.status) } : null,
     householdRole: household?.role || null,

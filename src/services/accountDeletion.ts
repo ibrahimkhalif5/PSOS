@@ -1,6 +1,9 @@
 import mongoose, { Types, type ClientSession } from 'mongoose';
-import { AccountDeletionFeedbackModel } from '../models/AccountDeletionFeedback.js';
 import { CalendarConnectionModel } from '../models/CalendarConnection.js';
+import {
+  AccountDeletionFeedbackModel,
+  type AccountDeletionFeedback
+} from '../models/AccountDeletionFeedback.js';
 import { EmailVerificationTokenModel } from '../models/EmailVerificationToken.js';
 import { FamilyMemberModel } from '../models/FamilyMember.js';
 import { GmailConnectionModel } from '../models/GmailConnection.js';
@@ -39,10 +42,7 @@ export interface AccountDeletionOperations {
   ) => Promise<void>;
   deleteAccountData: (userId: Types.ObjectId) => Promise<boolean>;
   saveDeletionFeedback: (
-    feedback: Pick<
-      AccountDeletionRequestInput,
-      'scope' | 'reason' | 'reasonExplanation'
-    >
+    feedback: AccountDeletionFeedback
   ) => Promise<void>;
 }
 
@@ -59,6 +59,7 @@ export type RequestAccountDeletionResult =
   | { status: 'deleted' }
   | { status: 'already-deleted' }
   | { status: 'reauthentication-required' }
+  | { status: 'google-reauthentication-required' }
   | { status: 'invalid-credentials' }
   | { status: 'coparent-account' }
   | { status: 'shared-household' }
@@ -181,17 +182,19 @@ const defaultDependencies: AccountDeletionDependencies = {
 };
 
 function isRecentAuthentication(
-  authenticatedAt: number | undefined,
+  userId: string,
+  authentication: { userId: string; authenticatedAt: number } | undefined,
   now: Date
 ): boolean {
   if (
-    typeof authenticatedAt !== 'number' ||
-    !Number.isSafeInteger(authenticatedAt) ||
+    !authentication ||
+    authentication.userId !== userId ||
+    !Number.isSafeInteger(authentication.authenticatedAt) ||
     !Number.isFinite(now.getTime())
   ) {
     return false;
   }
-  const age = now.getTime() - authenticatedAt;
+  const age = now.getTime() - authentication.authenticatedAt;
   return age >= 0 && age <= accountDeletionRecentAuthenticationWindowMs;
 }
 
@@ -209,7 +212,7 @@ function authenticationChanged(
 export async function requestAccountDeletion(
   userId: string,
   input: AccountDeletionRequestInput,
-  authenticatedAt: number | undefined,
+  googleAuthentication: { userId: string; authenticatedAt: number } | undefined,
   dependencies: AccountDeletionDependencies = defaultDependencies
 ): Promise<RequestAccountDeletionResult> {
   if (!Types.ObjectId.isValid(userId)) return { status: 'already-deleted' };
@@ -220,7 +223,10 @@ export async function requestAccountDeletion(
   if (!Number.isFinite(now.getTime())) {
     throw new RangeError('Account deletion time is invalid.');
   }
-  if (account.registrationMethod === 'email_password') {
+  if (
+    account.registrationMethod === 'email_password' ||
+    account.passwordHash !== undefined
+  ) {
     if (!input.currentPassword || !account.passwordHash) {
       return { status: 'reauthentication-required' };
     }
@@ -232,8 +238,8 @@ export async function requestAccountDeletion(
     ) {
       return { status: 'invalid-credentials' };
     }
-  } else if (!isRecentAuthentication(authenticatedAt, now)) {
-    return { status: 'reauthentication-required' };
+  } else if (!isRecentAuthentication(userId, googleAuthentication, now)) {
+    return { status: 'google-reauthentication-required' };
   }
 
   const userObjectId = new Types.ObjectId(userId);
@@ -270,9 +276,8 @@ export async function requestAccountDeletion(
     await operations.saveDeletionFeedback({
       scope: input.scope,
       reason: input.reason,
-      ...(input.reasonExplanation
-        ? { reasonExplanation: input.reasonExplanation }
-        : {})
+      ...(input.explanation ? { explanation: input.explanation } : {}),
+      submittedAt: now
     });
     return { status: 'deleted' };
   });

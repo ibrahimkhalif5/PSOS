@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
 let googleScriptPromise
+let initializedClientId
+let activeGoogleHandlerOwner
+let activeCredentialHandler
+let activeErrorHandler
 
 function loadGoogleIdentityScript() {
   if (window.google?.accounts?.id) return Promise.resolve()
@@ -9,7 +13,14 @@ function loadGoogleIdentityScript() {
   googleScriptPromise = new Promise((resolve, reject) => {
     const existing = document.querySelector('script[data-google-identity]')
     if (existing) {
-      existing.addEventListener('load', resolve, { once: true })
+      if (existing.dataset.loaded === 'true') {
+        resolve()
+        return
+      }
+      existing.addEventListener('load', () => {
+        existing.dataset.loaded = 'true'
+        resolve()
+      }, { once: true })
       existing.addEventListener('error', reject, { once: true })
       return
     }
@@ -18,7 +29,10 @@ function loadGoogleIdentityScript() {
     script.async = true
     script.defer = true
     script.dataset.googleIdentity = 'true'
-    script.onload = resolve
+    script.onload = () => {
+      script.dataset.loaded = 'true'
+      resolve()
+    }
     script.onerror = reject
     document.head.appendChild(script)
   }).catch((error) => {
@@ -33,6 +47,7 @@ export function GoogleSignInButton({ onCredential, disabled = false, onError }) 
   const containerRef = useRef(null)
   const credentialHandler = useRef(onCredential)
   const errorHandler = useRef(onError)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [ready, setReady] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
@@ -42,24 +57,30 @@ export function GoogleSignInButton({ onCredential, disabled = false, onError }) 
 
   useEffect(() => {
     let active = true
+    const owner = Symbol('google-identity-button')
     if (!clientId) {
       return () => { active = false }
     }
 
     loadGoogleIdentityScript().then(() => {
       if (!active || !containerRef.current) return
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        auto_select: false,
-        callback: (response) => {
-          if (!active) return
-          if (!response?.credential) {
-            errorHandler.current?.('Google did not return a sign-in credential. Please try again.')
-            return
-          }
-          credentialHandler.current?.(response.credential)
-        },
-      })
+      activeGoogleHandlerOwner = owner
+      activeCredentialHandler = credentialHandler
+      activeErrorHandler = errorHandler
+      if (initializedClientId !== clientId) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          auto_select: false,
+          callback: (response) => {
+            if (!response?.credential) {
+              activeErrorHandler?.current?.('Google did not return a sign-in credential. Please try again.')
+              return
+            }
+            activeCredentialHandler?.current?.(response.credential)
+          },
+        })
+        initializedClientId = clientId
+      }
       window.google.accounts.id.renderButton(containerRef.current, {
         type: 'standard',
         theme: 'outline',
@@ -70,33 +91,44 @@ export function GoogleSignInButton({ onCredential, disabled = false, onError }) 
       })
       setReady(true)
     }).catch(() => {
-      if (active) setLoadFailed(true)
+      if (active) {
+        setLoadFailed(true)
+        errorHandler.current?.('Google sign-in could not load. Check your connection and retry.')
+      }
     })
 
-    return () => { active = false }
-  }, [clientId])
+    return () => {
+      active = false
+      if (activeGoogleHandlerOwner === owner) {
+        activeGoogleHandlerOwner = undefined
+        activeCredentialHandler = undefined
+        activeErrorHandler = undefined
+      }
+    }
+  }, [clientId, loadAttempt])
 
   const useGoogleWidget = Boolean(clientId && ready && !loadFailed)
   return <div className={`google-sign-in-wrap ${disabled ? 'is-disabled' : ''}`}>
     <div ref={containerRef} aria-label="Continue with Google" aria-hidden={!useGoogleWidget} className={`google-sign-in-widget ${useGoogleWidget ? 'is-ready' : ''}`} />
-    {!useGoogleWidget && <button
+    {!useGoogleWidget && clientId && loadFailed
+      ? <button
+          className="parent-social-button parent-social-google google-sign-in-retry"
+          type="button"
+          onClick={() => {
+            setReady(false)
+            setLoadFailed(false)
+            setLoadAttempt((attempt) => attempt + 1)
+          }}
+          disabled={disabled}
+        ><GoogleLogo /><span>Retry Google sign-in</span></button>
+      : !useGoogleWidget && <button
       className="parent-social-button parent-social-google google-sign-in-fallback"
       type="button"
       disabled
       title="Google sign-in is currently unavailable."
       aria-label="Google sign-in is currently unavailable"
-    ><GoogleLogo /><span>Continue with Google</span></button>}
+      ><GoogleLogo /><span>Continue with Google</span></button>}
   </div>
-}
-
-export function GoogleSignInTrigger({ onClick, disabled = false }) {
-  return <button
-    className="parent-social-button parent-social-google"
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    aria-haspopup="dialog"
-  ><GoogleLogo /><span>Continue with Google</span></button>
 }
 
 function GoogleLogo() {

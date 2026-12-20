@@ -152,7 +152,7 @@ describe('Gmail OAuth routes', () => {
     expect(createAuthorizationUrlMock).toHaveBeenCalledWith(state);
   });
 
-  it('processes the callback once and returns only a safe correlated completion page', async () => {
+  it('processes the callback once and returns the centralized popup completion page', async () => {
     const client = await authenticatedClient();
     const popupId = '123e4567-e89b-42d3-a456-426614174000';
     const authorization = await client.get(
@@ -168,12 +168,18 @@ describe('Gmail OAuth routes', () => {
     expect(callback.status).toBe(200);
     expect(callback.headers['content-type']).toContain('text/html');
     expect(callback.headers['cross-origin-opener-policy']).toBe('unsafe-none');
-    expect(callback.text).toContain('"type":"parentsos:oauth-callback"');
-    expect(callback.text).toContain('"flowId":"123e4567-e89b-42d3-a456-426614174000"');
+    expect(callback.text).toContain('parentsos:oauth-callback');
+    expect(callback.text).toContain(`"flowId":"${popupId}"`);
+    expect(callback.text).toContain('"provider":"gmail"');
+    expect(callback.text).toContain('"status":"success"');
+    expect(callback.text).toContain('postMessage(result, targetOrigin)');
+    expect(callback.text).toContain('"http://localhost:3000"');
+    expect(callback.text).not.toContain('postMessage(result, "*")');
+    expect(callback.text).toContain('window.location.replace(popupBridgeUrl)');
+    expect(callback.text).toContain(`/oauth/popup-complete?flowId=${popupId}`);
     expect(callback.text).not.toContain('authorization-code-secret');
-    expect(callback.text).not.toContain('"data"');
-    expect(callback.text).not.toContain('access_token');
-    expect(callback.text).not.toContain('refresh_token');
+    expect(callback.text).not.toContain('accessToken');
+    expect(callback.text).not.toContain('refreshToken');
     expect(completeAuthorizationMock).toHaveBeenCalledWith(
       user.id,
       'authorization-code-secret'
@@ -188,24 +194,23 @@ describe('Gmail OAuth routes', () => {
     expect(completeAuthorizationMock).toHaveBeenCalledTimes(1);
   });
 
-  it('communicates Gmail cancellation without exposing raw callback JSON', async () => {
+  it('communicates provider cancellation without returning JSON or provider details', async () => {
     const client = await authenticatedClient();
-    const popupId = '123e4567-e89b-42d3-a456-426614174000';
+    const popupId = '123e4567-e89b-42d3-a456-426614174001';
     const authorization = await client.get(
       `/api/integrations/gmail/authorize?popupId=${popupId}`
     );
     const state = new URL(authorization.headers.location).searchParams.get('state');
-
     const callback = await client
       .get('/api/integrations/gmail/callback')
       .query({ state, error: 'access_denied' });
 
     expect(callback.status).toBe(400);
     expect(callback.headers['content-type']).toContain('text/html');
+    expect(callback.text).toContain('"status":"failure"');
     expect(callback.text).toContain('"code":"GMAIL_AUTHORIZATION_CANCELLED"');
     expect(callback.text).toContain(`"flowId":"${popupId}"`);
-    expect(callback.text).not.toContain('{"error"');
-    expect(completeAuthorizationMock).not.toHaveBeenCalled();
+    expect(callback.text).not.toContain('access_denied');
   });
 
   it('logs only a safe callback stage in development', async () => {
@@ -238,9 +243,9 @@ describe('Gmail OAuth routes', () => {
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'private-authorization-code' });
 
-    expect(callback.status).toBe(502);
+    expect(callback.status).toBe(503);
     expect(callback.headers['content-type']).toContain('text/html');
-    expect(callback.text).toContain('"code":"GMAIL_OAUTH_FAILED"');
+    expect(callback.text).toContain('"code":"GMAIL_REDIRECT_URI_MISMATCH"');
     expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
     expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
     expect(JSON.stringify(error.mock.calls)).not.toContain(

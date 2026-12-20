@@ -5,6 +5,7 @@ import {
   getAccountDeletionResumeState,
   hasRecentAuthentication,
   recordRecentAuthentication,
+  requiresGoogleAccountDeletionReauthentication,
   requiresCurrentPassword,
 } from './accountDeletionReauthentication'
 
@@ -69,14 +70,13 @@ describe('account-deletion reauthentication', () => {
     })
   })
 
-  it('preserves the Other explanation across required Google reauthentication', () => {
-    const explanation = 'The service did not meet my needs.'
+  it('preserves an Other explanation through forced sign-in', () => {
     const navigation = getAccountDeletionReauthenticationNavigation(
-      { pathname: '/parent/settings', search: '', hash: '' },
+      { pathname: '/parent/settings' },
       {
         scope: 'account',
         reason: 'other',
-        reasonExplanation: explanation,
+        explanation: 'A brief explanation.',
         deletionConfirmed: true,
       },
     )
@@ -84,12 +84,11 @@ describe('account-deletion reauthentication', () => {
     expect(navigation.state.accountDeletionResume).toEqual({
       scope: 'account',
       reason: 'other',
-      reasonExplanation: explanation,
+      explanation: 'A brief explanation.',
       deletionConfirmed: true,
     })
-    expect(getAccountDeletionResumeState(
-      navigation.state.accountDeletionResume,
-    )).toEqual(navigation.state.accountDeletionResume)
+    expect(getAccountDeletionResumeState(navigation.state.accountDeletionResume))
+      .toEqual(navigation.state.accountDeletionResume)
   })
 
   it('rejects invalid resume values rather than carrying arbitrary route state', () => {
@@ -109,5 +108,20 @@ describe('account-deletion reauthentication', () => {
     expect(requiresCurrentPassword('email_password')).toBe(true)
     expect(requiresCurrentPassword('google')).toBe(false)
     expect(requiresCurrentPassword('')).toBe(false)
+  })
+
+  it('recognizes the backend Google-specific reauthentication response', () => {
+    expect(requiresGoogleAccountDeletionReauthentication(
+      { code: 'GOOGLE_REAUTHENTICATION_REQUIRED' },
+      'google',
+    )).toBe(true)
+    expect(requiresGoogleAccountDeletionReauthentication(
+      { code: 'RECENT_AUTHENTICATION_REQUIRED' },
+      'google',
+    )).toBe(true)
+    expect(requiresGoogleAccountDeletionReauthentication(
+      { code: 'GOOGLE_REAUTHENTICATION_REQUIRED' },
+      'email_password',
+    )).toBe(false)
   })
 })

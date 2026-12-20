@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Mail } from 'lucide-react'
 import { ParentAuthCard } from '../components/ParentAuthCard'
 import { requestPasswordReset } from '../services/parentAuthService'
 import { showLoading, updateToast } from '../../../components/ui/notifications/toastService'
@@ -40,7 +40,7 @@ export default function ForgotPassword() {
   return (
       <ParentAuthCard eyebrow="Account help" title="Forgot your password?" description="Request a single-use password reset link for an eligible ParentSOS email account." backTo={returnTo} backLabel={returnLabel} backState={returnNavigationState}>
       <form className="parent-auth-form" onSubmit={submit}>
-        <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required disabled={busy} /></label>
+        <label>Email address<div className="parent-auth-icon-field"><Mail className="parent-field-icon" size={18} aria-hidden="true" /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required disabled={busy} /></div></label>
         {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
         {notice && <p className="parent-form-message" role="status">{notice}</p>}
         <button className="button parent-submit" type="submit" disabled={busy}>{busy ? 'Requesting…' : 'Send reset link'} <ArrowRight size={16} /></button>

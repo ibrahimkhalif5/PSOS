@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { ArrowRight, Bell, CalendarDays, CircleAlert, Clock3, Link2, Mail, SlidersHorizontal, UsersRound, X } from 'lucide-react'
 import { getDashboardData } from '../services/dashboardService'
-import { disconnectCalendar, getCalendarEvents, listCalendarConnections } from '../services/calendarService'
+import { disconnectCalendar, listCalendarConnections } from '../services/calendarService'
 import { listFamilyMembers } from '../services/familyMemberService'
 import { disconnectGmail, listGmailConnections } from '../services/gmailService'
 import { getHouseholdInvitationStatus } from '../services/invitationService'
-import { formatEventTime, parseEventDate } from '../services/calendarView'
-import { getCalendarApiErrorMessage } from '../services/calendarEventForm'
 import { getDashboardPresentation, getMemberInitials } from '../services/dashboardPresentation'
 import { showError, showLoading, updateToast } from '../../../components/ui/notifications/toastService'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
+import FamilyInsights from '../components/FamilyInsights'
+import './ParentDashboard.css'
 
 const setupLinks = {
   'account-settings': '/parent/settings',
@@ -46,74 +46,6 @@ function formatDashboardDate(value) {
   return Number.isNaN(date.getTime()) ? 'date unavailable' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
-function UpcomingCalendarEvents() {
-  const [events, setEvents] = useState([])
-  const [status, setStatus] = useState('loading')
-  const [message, setMessage] = useState('')
-
-  useEffect(() => {
-    let active = true
-    async function loadUpcomingEvents() {
-      try {
-        const connections = await listCalendarConnections()
-        if (!active) return
-        if (connections.length === 0) {
-          setStatus('not-connected')
-          return
-        }
-        const connected = connections.filter((connection) => connection.status === 'connected')
-        if (connected.length === 0) {
-          setStatus('reconnect-required')
-          return
-        }
-        const selected = connected.flatMap((connection) => (connection.selectedCalendarIds || []).map((calendarId) => ({ connection, calendarId })))
-        if (selected.length === 0) {
-          setStatus('no-calendars')
-          return
-        }
-        const now = new Date()
-        const timeMax = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)
-        const results = await Promise.allSettled(selected.map(async ({ connection, calendarId }) => {
-          const page = await getCalendarEvents(connection.id, calendarId, {
-            maxResults: 10,
-            timeMin: now.toISOString(),
-            timeMax: timeMax.toISOString(),
-          })
-          return page.events.map((event) => ({ ...event, connectionId: connection.id, accountEmail: connection.email, calendarId, canWriteEvents: connection.canWriteEvents }))
-        }))
-        if (!active) return
-        const loaded = results.filter((result) => result.status === 'fulfilled').flatMap((result) => result.value)
-        loaded.sort((left, right) => (parseEventDate(left)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (parseEventDate(right)?.getTime() ?? Number.MAX_SAFE_INTEGER))
-        setEvents(loaded.slice(0, 4))
-        const failed = results.find((result) => result.status === 'rejected')
-        if (failed && loaded.length === 0) {
-          setMessage(getCalendarApiErrorMessage(failed.reason))
-          setStatus('error')
-        } else {
-          setStatus(loaded.length ? 'events' : 'no-events')
-        }
-      } catch (error) {
-        if (!active) return
-        setMessage(getCalendarApiErrorMessage(error))
-        setStatus('error')
-      }
-    }
-    loadUpcomingEvents()
-    return () => { active = false }
-  }, [])
-
-  return <section className="dashboard-upcoming-calendar" aria-label="Upcoming calendar events">
-    <div className="dashboard-upcoming-heading"><b>Upcoming events</b><Link to="/parent/calendar">Open calendar <ArrowRight size={12} /></Link></div>
-    {status === 'loading' && <p role="status">Loading upcoming events…</p>}
-    {status === 'not-connected' && <p>Connect Google Calendar to see family events. <Link to="/parent/accounts">Connect calendar</Link></p>}
-    {status === 'no-calendars' && <p>Choose a calendar to see upcoming events. <Link to="/parent/accounts">Choose calendars</Link></p>}
-    {status === 'reconnect-required' && <p>Reconnect Google Calendar to load upcoming events. <Link to="/parent/accounts">Manage accounts</Link></p>}
-    {status === 'no-events' && <p>No events in the next two weeks.</p>}
-    {status === 'error' && <p className="is-error" role="alert">{message} <Link to="/parent/calendar">Try calendar</Link></p>}
-    {status === 'events' && <ul>{events.map((event) => <li key={`${event.connectionId}:${event.calendarId}:${event.id}`}><DashboardUpcomingEvent event={event} /></li>)}</ul>}
-  </section>
-}
-
 export function DashboardStatGrid({ presentation }) {
   return <section className="dashboard-stat-grid" aria-label="Family space overview">
     <article className="dashboard-stat-card">
@@ -128,13 +60,20 @@ export function DashboardStatGrid({ presentation }) {
     </article>
     <article className="dashboard-stat-card dashboard-setup-stat">
       <span className="dashboard-stat-icon"><SlidersHorizontal size={23} aria-hidden="true" /></span>
-      <span className="dashboard-setup-ring" style={{ '--setup-progress': `${presentation.setupPercent}%` }} role="img" aria-label={`${presentation.completeSteps} of ${presentation.totalSteps} setup steps complete`}>
-        <span>{presentation.completeSteps}<small>/{presentation.totalSteps}</small></span>
+      <span className="dashboard-setup-ring" style={{ '--setup-progress': `${presentation.setupPercent}%` }} role="img" aria-label={`${presentation.setupPercent}% setup progress; ${presentation.completeSteps} of ${presentation.totalSteps} setup steps complete`}>
+        <span>{presentation.setupPercent}<small>%</small></span>
       </span>
       <b>{presentation.completeSteps} of {presentation.totalSteps}</b>
-      <span>Setup complete</span>
+      <span>Your setup progress</span>
     </article>
   </section>
+}
+
+export function DashboardOpeningSections({ presentation, dashboard, refreshKey }) {
+  return <>
+    <DashboardStatGrid presentation={presentation} />
+    <FamilyInsights dashboard={dashboard} refreshKey={refreshKey} />
+  </>
 }
 
 export function DashboardHouseholdPanel({ householdId, presentation, familyMemberState, invitationDetails, onRetry }) {
@@ -224,14 +163,7 @@ export function DashboardConnectedAccountRow({ provider, connection, disabled = 
   </div>
 }
 
-export function DashboardUpcomingEvent({ event }) {
-  return <Link className="dashboard-upcoming-event" to="/parent/calendar" state={{ dashboardCalendarEvent: event }} aria-label={`Open ${event.summary?.trim() || 'Untitled event'} in Calendar`}>
-    <span><b>{event.summary?.trim() || 'Untitled event'}</b><small>{event.accountEmail}</small></span>
-    <time>{formatEventTime(event)}</time>
-  </Link>
-}
-
-function DashboardRecentActivity({ items, invitationDetails, refreshKey, onConnectionsChanged }) {
+function DashboardRecentActivity({ items, invitationDetails, onConnectionsChanged }) {
   const [connectionSnapshot, setConnectionSnapshot] = useState(null)
   const [connectionAttempt, setConnectionAttempt] = useState(0)
   const [disconnectTarget, setDisconnectTarget] = useState(null)
@@ -262,7 +194,10 @@ function DashboardRecentActivity({ items, invitationDetails, refreshKey, onConne
       setConnectionAttempt((value) => value + 1)
       onConnectionsChanged?.()
     } catch (requestError) {
-      updateToast(toastId, 'error', 'Account could not be disconnected', requestError.message || 'Please try again.')
+      const message = requestError.status === 401
+        ? 'Your session ended. Sign in again and retry.'
+        : 'This account could not be disconnected. Please try again.'
+      updateToast(toastId, 'error', 'Account Could Not Be Disconnected', message)
     } finally {
       setDisconnectBusy(false)
       setDisconnectTarget(null)
@@ -301,12 +236,12 @@ function DashboardRecentActivity({ items, invitationDetails, refreshKey, onConne
       {items.map(renderActivityItem)}
     </div>
     {connectionSnapshot?.error && <p className="dashboard-connection-error" role="alert">Individual connection actions are unavailable. <button className="text-button" type="button" onClick={() => setConnectionAttempt((value) => value + 1)}>Retry</button></p>}
-    <UpcomingCalendarEvents key={refreshKey} />
     <div className="dashboard-activity-footer">
       <Link to="/parent/accounts">Manage connections <ArrowRight size={16} aria-hidden="true" /></Link>
       <Link to="/parent/preferences">Preferences</Link>
     </div>
     <ConfirmDialog
+      className="parent-glass-dialog"
       open={Boolean(disconnectTarget)}
       onOpenChange={(open) => { if (!open && !disconnectBusy) setDisconnectTarget(null) }}
       eyebrow="Disconnect account"
@@ -341,8 +276,11 @@ export default function ParentDashboard() {
       if (active) setDashboard(data)
     }).catch((requestError) => {
       if (!active) return
-      setError(requestError.message)
-      showError('Dashboard Could Not Be Loaded', requestError.message, { id: 'dashboard-load-error' })
+      const message = requestError.status === 401
+        ? 'Your session ended. Sign in again to view your family dashboard.'
+        : 'Your family dashboard could not load. Check your connection and try again.'
+      setError(message)
+      showError('Dashboard Could Not Be Loaded', message, { id: 'dashboard-load-error' })
     }).finally(() => {
       if (active) setLoading(false)
     })
@@ -398,7 +336,11 @@ export default function ParentDashboard() {
     </div>
 
     {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
-    <DashboardStatGrid presentation={presentation} />
+    <DashboardOpeningSections
+      presentation={presentation}
+      dashboard={dashboard}
+      refreshKey={attempt}
+    />
 
     <div className="dashboard-details-grid">
       <DashboardHouseholdPanel
@@ -411,13 +353,21 @@ export default function ParentDashboard() {
       <DashboardRecentActivity
         items={presentation.activityItems}
         invitationDetails={invitationDetails}
-        refreshKey={attempt}
         onConnectionsChanged={() => setAttempt((value) => value + 1)}
       />
     </div>
 
     <section className="parent-panel setup-panel dashboard-setup-panel">
-       <div className="setup-progress"><span className="setup-icon"><UsersRound size={18} /></span><div><p className="parent-eyebrow">SETUP PROGRESS</p><h2>{presentation.completeSteps} of {presentation.totalSteps} setup steps complete</h2><p>Track the steps to finish setting up your family space.</p></div><span className="setup-progress-count">{presentation.completeSteps}<small>of {presentation.totalSteps}</small></span></div>
+       <div className="setup-progress">
+         <span className="setup-icon"><UsersRound size={18} /></span>
+         <div>
+           <p className="parent-eyebrow">SETUP PROGRESS</p>
+           <h2>{presentation.requiredSetupComplete ? 'Required setup complete' : 'Complete required setup'}</h2>
+           <p>{presentation.requiredCompleteSteps} of {presentation.requiredTotalSteps} required steps complete.</p>
+           <p>{presentation.completeSteps} of {presentation.totalSteps} total setup steps complete. {presentation.requiredSetupComplete ? 'Remaining steps are optional.' : 'Other steps are optional.'}</p>
+         </div>
+         <span className="setup-progress-count">{presentation.requiredCompleteSteps}<small>of {presentation.requiredTotalSteps}</small></span>
+       </div>
       <div className="dashboard-step-list">
         {steps.map((step) => {
           const destination = setupLinks[step.navigationId]
@@ -427,7 +377,7 @@ export default function ParentDashboard() {
             : <div className="dashboard-step" key={step.id}>{content}</div>
         })}
       </div>
-      {dashboard.setup?.incompleteSteps?.length > 0 && <div className="dashboard-incomplete"><b>Actionable incomplete steps</b><ul>{dashboard.setup.incompleteSteps.map((step) => <li key={step.id}>{step.title}</li>)}</ul></div>}
+      {dashboard.setup?.incompleteSteps?.length > 0 && <div className="dashboard-incomplete"><b>{presentation.requiredSetupComplete ? 'Optional next steps' : 'Steps still to complete'}</b><ul>{dashboard.setup.incompleteSteps.map((step) => <li key={step.id}>{step.title}</li>)}</ul></div>}
     </section>
 
     <section className="parent-panel dashboard-activity-panel">

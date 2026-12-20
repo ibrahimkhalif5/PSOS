@@ -6,15 +6,33 @@ import {
   DashboardActivityLink,
   DashboardConnectedAccountRow,
   DashboardHouseholdPanel,
+  DashboardOpeningSections,
   DashboardStatGrid,
-  DashboardUpcomingEvent,
 } from './ParentDashboard'
+import { FamilyInsightsEvent } from '../components/FamilyInsightsEvent'
 
 function render(element) {
   return renderToStaticMarkup(createElement(MemoryRouter, null, element))
 }
 
 describe('ParentSOS dashboard presentation', () => {
+  it('places the overview cards before Family Insights', () => {
+    const markup = render(createElement(DashboardOpeningSections, {
+      dashboard: { household: { id: 'household-1', familyMemberCount: 1 } },
+      presentation: {
+        familyMemberCount: 1,
+        connectedAccountCount: 0,
+        completeSteps: 1,
+        totalSteps: 3,
+        setupPercent: 33,
+      },
+      refreshKey: 0,
+    }))
+
+    expect(markup.indexOf('aria-label="Family space overview"'))
+      .toBeLessThan(markup.indexOf('id="family-insights-title"'))
+  })
+
   it('renders the live household, connected-account, and setup summaries', () => {
     const markup = render(createElement(DashboardStatGrid, {
       presentation: {
@@ -30,6 +48,11 @@ describe('ParentSOS dashboard presentation', () => {
     expect(markup).toContain('Connected accounts')
     expect(markup).toContain('4 of 7')
     expect(markup).toContain('57%')
+    expect(markup).toContain('aria-label="57% setup progress; 4 of 7 setup steps complete"')
+    expect(markup).toContain('57<small>%</small>')
+    expect(markup).toContain('Your setup progress')
+    expect(markup).not.toContain('>Setup complete<')
+    expect(markup).not.toContain('>Setup complete<')
   })
 
   it('preserves household links and displays API-backed family member details', () => {
@@ -101,7 +124,7 @@ describe('ParentSOS dashboard presentation', () => {
       id: 'event-1', summary: 'School meeting', connectionId: 'connection-1', calendarId: 'primary',
       start: { dateTime: '2026-06-11T14:00:00Z' }, end: { dateTime: '2026-06-11T15:00:00Z' },
     }
-    const eventMarkup = render(createElement(DashboardUpcomingEvent, { event }))
+    const eventMarkup = render(createElement(FamilyInsightsEvent, { event }))
 
     expect(invitationMarkup).toContain('href="/parent/family"')
     const preferenceMarkup = render(createElement(DashboardActivityLink, {

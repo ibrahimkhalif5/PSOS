@@ -14,6 +14,7 @@ export function AccountDeletionPasswordField({
     value={value}
     onChange={onChange}
     maxLength={1024}
+    required
     disabled={disabled}
   /></label>
 }

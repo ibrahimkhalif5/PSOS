@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { readOAuthPopupResult } from '../services/oauthPopupCompletion'
+import {
+  beginOAuthPopupCompletionBridge,
+  readOAuthPopupResult,
+} from '../features/parent/services/oauthPopupCompletion'
 
 export default function OAuthPopupCompletionBridge() {
   const { search } = useLocation()
@@ -9,44 +12,16 @@ export default function OAuthPopupCompletionBridge() {
 
   useEffect(() => {
     if (!result) return undefined
-
-    let channel
-    try {
-      channel = new BroadcastChannel(`parentsos-oauth-${result.flowId}`)
-      channel.postMessage(result)
-    } catch {
-      channel?.close()
-      channel = undefined
-    }
-
-    try {
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(result, window.location.origin)
-      }
-    } catch {
-      // The opener may have been isolated by the provider's COOP policy.
-    }
-
-    const closeTimer = window.setTimeout(() => {
-      try {
-        window.close()
-      } catch {
-        setCloseBlocked(true)
-      }
-      window.setTimeout(() => {
-        if (!window.closed) setCloseBlocked(true)
-      }, 500)
-    }, 0)
-
-    return () => {
-      window.clearTimeout(closeTimer)
-      channel?.close()
-    }
+    return beginOAuthPopupCompletionBridge(result, {
+      onCloseBlocked: () => setCloseBlocked(true),
+    })
   }, [result])
 
-  if (result && !closeBlocked) return <main className="oauth-popup-bridge" aria-live="polite">
-    Finishing authorization…
-  </main>
+  if (result && !closeBlocked) {
+    return <main className="oauth-popup-bridge" aria-live="polite">
+      Finishing authorization…
+    </main>
+  }
 
   return <main className="oauth-popup-bridge" aria-live="polite">
     <p>{result?.status === 'success'

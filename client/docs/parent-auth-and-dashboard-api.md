@@ -11,9 +11,9 @@ Set `VITE_GOOGLE_CLIENT_ID` in the client environment to the public Google OAuth
 ## Authentication
 
 - Registration, login, `/api/auth/me`, logout, email verification, and verification resend are integrated.
-- Google sign-in and registration submit a Google Identity credential to `POST /api/auth/google`; new registrations require the age confirmation and both policy acknowledgements. Existing email/password accounts cannot be linked to Google by the backend.
+- Login and Registration render the same Google authentication component and submit credentials through one shared service to `POST /api/auth/google`. Existing Google users authenticate without registration consent; a new identity receives the shared age/Terms/Privacy consent interface before account creation. The client confirms the `/api/auth/me` session before navigating. Existing email/password accounts cannot be linked to Google by the backend.
 - Forgot password submits to `POST /api/auth/forgot-password`; the UI respects the generic response and does not reveal account eligibility. Reset Password submits `token` and `newPassword` to `POST /api/auth/reset-password`. The backend reset email URL must target the client's `/reset-password` route with a `token` query parameter.
-- Account Settings updates first and last name through `PATCH /api/auth/me`. Email, signed-in password change, account deletion, and privacy-record export are not provided by the backend.
+- Account Settings updates first and last name through `PATCH /api/auth/me` and supports eligible account deletion through `POST /api/auth/account-deletion`. Email changes, signed-in password changes, and privacy-record export are not provided by the backend. Deletion requires reauthentication and is blocked while accepted co-parent access remains.
 
 Backend email/configuration requirements: approved `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION`; `RESEND_API_KEY`; `RESEND_FROM_EMAIL`; and `FRONTEND_VERIFICATION_URL`, `FRONTEND_PASSWORD_RESET_URL`, and `FRONTEND_INVITATION_URL` as needed. Never commit actual credentials.
 
@@ -25,14 +25,14 @@ Family integrates household creation/lookup, family-member create/list/read/upda
 
 - Dashboard uses `GET /api/dashboard/me` for account, household, provider connection and setup information. Its four activity sections are explicitly `not_implemented`; the UI does not present sample activity as live data.
 - Summary Preferences reads and saves `GET`/`PUT /api/summary-preferences/me`. The backend currently returns `deliverySchedulingActive:false`; saving a preference does not schedule or send a summary.
-- Connected Accounts uses Gmail and Calendar authorize, callback, connection, source/calendar selection, and disconnect APIs. Gmail sender search supports continuation tokens. A shared, origin-validated callback page notifies the correlated popup opener and closes the popup; the parent then refreshes the connection APIs.
+- Connected Accounts uses Gmail and Calendar authorize, callback, connection, source/calendar selection, and disconnect APIs. Gmail sender search supports continuation tokens. Gmail, Calendar, and Calendar write-consent callbacks use a flow-ID completion page and same-origin popup bridge. The app verifies connection status after popup closure before reporting a cancellation.
 - Family Calendar reads selected Google Calendar events and supports continuation pages, using the backend's read-only event fields and date-range bounds. The UI does not create, edit, or delete calendar events.
 
-Gmail/Calendar require backend Google OAuth credentials, provider callback URLs, and the 32-byte `GOOGLE_TOKEN_ENCRYPTION_KEY`. The callback origin, client ID, browser cookie, provider consent screen, and authorized JavaScript origins must match the deployment.
+Gmail/Calendar require backend Google OAuth credentials, provider callback URLs, and the 32-byte `GOOGLE_TOKEN_ENCRYPTION_KEY`. The callback origin, client ID, browser cookie, provider consent screen, and authorized JavaScript origins must match the deployment. The app uses `Cross-Origin-Opener-Policy: same-origin-allow-popups`; OAuth initiation and callback responses override it to `unsafe-none` so the cross-origin backend does not sever the opener.
 
 ## Not available from the backend
 
-There is no document upload/storage API, AI extraction/processing or parent-confirmation persistence, notification/reminder API, email ingestion, family event/task/note CRUD, summary delivery scheduler, household rename/delete, account deletion/export, or administrator authentication/management. Documents & Forms, notifications, and activity are not simulated as if these capabilities existed. The operational `GET /api/health` endpoint is not used as a user-facing page.
+There is no document upload/storage API, AI extraction/processing or parent-confirmation persistence, notification/reminder API, email ingestion, family event/task/note CRUD, summary delivery scheduler, household rename/delete, privacy-record export, or administrator authentication/management. Documents & Forms, notifications, and activity are not simulated as if these capabilities existed. The operational `GET /api/health` endpoint is not used as a user-facing page.
 
 ## Verification scope
 

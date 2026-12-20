@@ -1,16 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { showError, showWarning } from '../components/ui/notifications/toastService'
-import { parseOAuthReturn } from '../services/oauthPopup'
 import { getOAuthCallbackFailureMessage } from '../features/parent/services/oauthMessages'
+import { parseOAuthReturn } from '../features/parent/services/oauthPopup'
 
 export function OAuthCallbackResultHandler() {
   const location = useLocation()
   const navigate = useNavigate()
+  const handledReturn = useRef('')
 
   useEffect(() => {
     const result = parseOAuthReturn(location.search)
-    if (!result) return
+    if (!result || handledReturn.current === location.search) return
+    handledReturn.current = location.search
 
     const remaining = new URLSearchParams(location.search)
     for (const key of ['oauthProvider', 'oauthStatus', 'oauthIntent', 'oauthCode']) {

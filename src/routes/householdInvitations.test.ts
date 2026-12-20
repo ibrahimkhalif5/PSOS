@@ -148,6 +148,30 @@ describe('co-parent invitation routes', () => {
     );
   });
 
+  it('returns a specific self-invitation validation error for the authenticated email', async () => {
+    const client = await loginAs(owner);
+    createHouseholdInvitationMock.mockResolvedValue({
+      status: 'self-invitation'
+    });
+
+    const response = await client
+      .post('/api/households/invitations')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: '  MAYA@Example.Test ' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toEqual({
+      code: 'SELF_INVITATION_NOT_ALLOWED',
+      message: "You cannot invite yourself. Please enter another parent's email address."
+    });
+    expect(createHouseholdInvitationMock).toHaveBeenCalledWith(
+      owner.id,
+      household.id,
+      'maya@example.test',
+      household.name
+    );
+  });
+
   it('denies co-parents owner-only invitation administration', async () => {
     const client = await loginAs(coParent);
     resolveHouseholdAccessMock.mockResolvedValue({

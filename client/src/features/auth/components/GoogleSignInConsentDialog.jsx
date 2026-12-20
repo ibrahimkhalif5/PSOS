@@ -1,18 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as AlertDialog from '@radix-ui/react-alert-dialog'
-import { GoogleSignInButton } from './GoogleSignInButton'
 import { getGoogleSignInConsentDescription, isGoogleSignInConsentComplete } from '../services/googleSignInConsent'
 
 export function GoogleSignInConsentDialog({
   open,
   onOpenChange,
-  mode = 'google',
-  onCredential,
+  mode = 'registration',
   onAccept,
-  onError,
   busy = false,
-  notice = '',
+  submitText = 'Create account',
 }) {
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [policiesAccepted, setPoliciesAccepted] = useState(false)
@@ -65,19 +62,13 @@ export function GoogleSignInConsentDialog({
           </label>
         </div>
 
-        {notice && <p className="parent-form-message is-error account-consent-notice" role="alert">{notice}</p>}
-
-        {mode === 'registration'
-          ? <button
-              className="button parent-submit account-consent-submit"
-              type="button"
-              onClick={acceptRegistration}
-              disabled={!consentComplete || busy}
-              aria-busy={busy}
-            >{busy ? 'Creating account…' : 'Create account'}</button>
-          : <div className={`account-consent-provider ${consentComplete ? 'is-enabled' : ''}`}>
-              <GoogleSignInButton onCredential={onCredential} onError={onError} disabled={!consentComplete || busy} />
-            </div>}
+        <button
+          className="button parent-submit account-consent-submit"
+          type="button"
+          onClick={acceptRegistration}
+          disabled={!consentComplete || busy}
+          aria-busy={busy}
+        >{busy ? 'Please wait…' : submitText}</button>
 
         <div className="ps-confirm-actions account-consent-actions">
           <AlertDialog.Cancel asChild>

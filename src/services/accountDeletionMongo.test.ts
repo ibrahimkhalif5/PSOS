@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongoose, { Types, type ClientSession } from 'mongoose';
 
 const mocks = vi.hoisted(() => ({
-  AccountDeletionFeedbackModel: { create: vi.fn() },
   CalendarConnectionModel: { deleteMany: vi.fn() },
+  AccountDeletionFeedbackModel: { create: vi.fn() },
   EmailVerificationTokenModel: { deleteMany: vi.fn() },
   FamilyMemberModel: { deleteMany: vi.fn() },
   GmailConnectionModel: { deleteMany: vi.fn() },
@@ -15,11 +15,11 @@ const mocks = vi.hoisted(() => ({
   UserModel: { deleteOne: vi.fn() }
 }));
 
-vi.mock('../models/AccountDeletionFeedback.js', () => ({
-  AccountDeletionFeedbackModel: mocks.AccountDeletionFeedbackModel
-}));
 vi.mock('../models/CalendarConnection.js', () => ({
   CalendarConnectionModel: mocks.CalendarConnectionModel
+}));
+vi.mock('../models/AccountDeletionFeedback.js', () => ({
+  AccountDeletionFeedbackModel: mocks.AccountDeletionFeedbackModel
 }));
 vi.mock('../models/EmailVerificationToken.js', () => ({
   EmailVerificationTokenModel: mocks.EmailVerificationTokenModel
@@ -70,7 +70,6 @@ describe('account deletion Mongo operations', () => {
       }
     }
     mocks.UserModel.deleteOne.mockReturnValue(deletionQuery());
-    mocks.AccountDeletionFeedbackModel.create.mockResolvedValue([]);
     mocks.EmailVerificationTokenModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.PasswordResetTokenModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.GmailConnectionModel.deleteMany.mockReturnValue(deletionQuery());
@@ -80,6 +79,7 @@ describe('account deletion Mongo operations', () => {
     mocks.HouseholdInvitationModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.FamilyMemberModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.HouseholdModel.deleteOne.mockReturnValue(deletionQuery());
+    mocks.AccountDeletionFeedbackModel.create.mockResolvedValue([]);
     sessionDeleteMany.mockReset();
     sessionDeleteMany.mockResolvedValue({ deletedCount: 1 });
     vi.spyOn(mongoose.connection, 'collection').mockReturnValue({
@@ -142,6 +142,23 @@ describe('account deletion Mongo operations', () => {
     ).toBe(false);
   });
 
+  it('stores deletion feedback in the same transaction', async () => {
+    const operations = createMongoOperations(session);
+    const feedback = {
+      scope: 'account' as const,
+      reason: 'other' as const,
+      explanation: 'A brief explanation.',
+      submittedAt: new Date('2026-12-18T12:00:00.000Z')
+    };
+
+    await operations.saveDeletionFeedback(feedback);
+
+    expect(mocks.AccountDeletionFeedbackModel.create).toHaveBeenCalledWith(
+      [feedback],
+      { session }
+    );
+  });
+
   it('removes only household-owned members, invitations, memberships, and the household', async () => {
     const operations = createMongoOperations(session);
 
@@ -173,22 +190,5 @@ describe('account deletion Mongo operations', () => {
     expect(mocks.EmailVerificationTokenModel.deleteMany).not.toHaveBeenCalled();
     expect(mocks.GmailConnectionModel.deleteMany).not.toHaveBeenCalled();
     expect(sessionDeleteMany).not.toHaveBeenCalled();
-  });
-
-  it('stores deletion feedback in the same transaction without a user reference', async () => {
-    const operations = createMongoOperations(session);
-    const feedback = {
-      scope: 'account' as const,
-      reason: 'other' as const,
-      reasonExplanation: 'The service did not meet my needs.'
-    };
-
-    await operations.saveDeletionFeedback(feedback);
-
-    expect(mocks.AccountDeletionFeedbackModel.create).toHaveBeenCalledWith(
-      [feedback],
-      { session }
-    );
-    expect(feedback).not.toHaveProperty('userId');
   });
 });

@@ -16,7 +16,14 @@ const dashboard = {
   gmail: { connectedAccountCount: 1, reconnectRequiredCount: 0, selectedSenderCount: 3 },
   calendar: { connectedAccountCount: 1, reconnectRequiredCount: 0, selectedCalendarCount: 2 },
   summaryPreferences: { enabled: true, frequency: 'weekly', deliveryTime: '18:00', timeZone: 'America/Toronto', configured: true },
-  setup: { steps: [{ status: 'complete' }, { status: 'incomplete' }] },
+  setup: {
+    complete: false,
+    steps: [
+      { status: 'complete', required: true },
+      { status: 'incomplete', required: true },
+      { status: 'incomplete', required: false },
+    ],
+  },
 }
 
 describe('dashboard presentation data', () => {
@@ -30,8 +37,12 @@ describe('dashboard presentation data', () => {
       familyMemberCount: 2,
       connectedAccountCount: 2,
       completeSteps: 1,
-      totalSteps: 2,
-      setupPercent: 50,
+      totalSteps: 3,
+      setupPercent: 33,
+      requiredCompleteSteps: 1,
+      requiredTotalSteps: 2,
+      requiredSetupComplete: false,
+      requiredSetupPercent: 50,
     })
     expect(view.householdMembers).toEqual([
       { name: 'Alex Parent', role: 'Owner', status: 'Active', currentAccount: true },
@@ -50,14 +61,35 @@ describe('dashboard presentation data', () => {
       gmail: { connectedAccountCount: 0, reconnectRequiredCount: 0, selectedSenderCount: 0 },
       calendar: { connectedAccountCount: 0, reconnectRequiredCount: 0, selectedCalendarCount: 0 },
       summaryPreferences: { enabled: false, frequency: 'weekly', deliveryTime: '18:00', timeZone: 'UTC', configured: false },
-      setup: { steps: [] },
+      setup: { complete: false, steps: [] },
     }, null, new Date('2026-06-11T19:00:00'))
 
     expect(view.greeting).toBe('Good evening')
     expect(view.displayName).toBe('Jamie')
     expect(view.householdMembers).toEqual([])
     expect(view.setupPercent).toBe(0)
+    expect(view.requiredSetupComplete).toBe(false)
     expect(getMemberInitials('Jamie Morgan')).toBe('JM')
     expect(getMemberInitials('')).toBe('—')
+  })
+
+  it('marks required setup complete while optional steps remain', () => {
+    const view = getDashboardPresentation({
+      ...dashboard,
+      setup: {
+        complete: true,
+        steps: [
+          { status: 'complete', required: true },
+          { status: 'complete', required: true },
+          { status: 'not_started', required: false },
+        ],
+      },
+    }, null, new Date('2026-06-11T12:00:00'))
+
+    expect(view.requiredSetupComplete).toBe(true)
+    expect(view.requiredCompleteSteps).toBe(2)
+    expect(view.requiredTotalSteps).toBe(2)
+    expect(view.completeSteps).toBe(2)
+    expect(view.totalSteps).toBe(3)
   })
 })

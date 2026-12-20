@@ -110,7 +110,7 @@
   .parent-submit { min-height: 48px; }
 }
 
-.parent-auth-page-login { padding: 28px 18px; background-color: #394740; background-image: linear-gradient(rgba(25, 34, 30, .34), rgba(25, 34, 30, .34)), url('/assets/parentsos-family-1.png'); background-position: center; background-repeat: no-repeat; background-size: cover; }
+.parent-auth-page-login { padding: 28px 18px; background: #f5f8f5; }
 .parent-auth-page-login .parent-auth-card { width: min(100%, 440px); padding: 30px 34px 26px; border-radius: 18px; box-shadow: 0 18px 54px rgba(52, 51, 51, .09); }
 .parent-auth-page-login .parent-auth-header { margin-bottom: 24px; }
 .parent-auth-page-login .parent-auth-eyebrow { margin-bottom: 7px; }
@@ -186,7 +186,7 @@
   .invitation-dialog-actions > .ps-confirm-button { align-self: center; }
 }
 
-.parent-auth-page-register { display: grid; min-height: 100vh; min-height: 100svh; place-items: center; padding: 12px; background-color: #394740; background-image: linear-gradient(rgba(25, 34, 30, .34), rgba(25, 34, 30, .34)), url('/assets/parentsos-family-1.png'); background-position: center; background-repeat: no-repeat; background-size: cover; }
+.parent-auth-page-register { display: grid; min-height: 100vh; min-height: 100svh; place-items: center; padding: 12px; background: #f5f8f5; }
 .parent-auth-page-register .parent-auth-card { width: min(100%, 520px); margin: auto; padding: 17px 27px 14px; border-color: rgba(255,255,255,.82); border-radius: 17px; box-shadow: 0 22px 65px rgba(13, 23, 18, .24); }
 .parent-auth-page-register .parent-auth-header { margin-bottom: 11px; }
 .parent-auth-page-register .parent-auth-eyebrow { margin-bottom: 3px; font-size: 9px; letter-spacing: .9px; }
@@ -225,4 +225,184 @@
   .parent-auth-page-register .parent-social-google-wrap,.parent-auth-page-register .google-sign-in-wrap { height: 40px; }
   .parent-auth-page-register .google-sign-in-widget,.parent-auth-page-register .google-sign-in-fallback { height: 40px; }
   .parent-auth-page-register .parent-social-button { height: 40px; min-height: 40px; font-size: 11px; }
+}
+/* Shared glassmorphism foundation for parent sign-in, registration, and password recovery. */
+.parent-auth-page,
+.parent-auth-page-login,
+.parent-auth-page-register {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  overflow-x: clip;
+  padding: clamp(24px, 5vh, 48px) 18px;
+  background-color: #f5f8f5;
+  background-image:
+    radial-gradient(ellipse at 12% 18%, rgba(60, 143, 156, .18), transparent 34%),
+    radial-gradient(ellipse at 88% 20%, rgba(204, 139, 100, .15), transparent 30%),
+    radial-gradient(ellipse at 70% 92%, rgba(254, 202, 116, .2), transparent 35%),
+    linear-gradient(135deg, #f8faf8, #f2f6f3 52%, #faf6f0);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.parent-auth-page::before,
+.parent-auth-page::after {
+  position: fixed;
+  z-index: -1;
+  width: clamp(250px, 38vw, 560px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 255, 255, .54);
+  border-radius: 42% 58% 60% 40% / 46% 41% 59% 54%;
+  content: '';
+  filter: blur(1px);
+  pointer-events: none;
+}
+
+.parent-auth-page::before {
+  top: -23%;
+  left: -12%;
+  background: linear-gradient(145deg, rgba(255, 255, 255, .52), rgba(103, 167, 162, .12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .68), 0 30px 90px rgba(49, 119, 132, .09);
+  transform: rotate(-18deg);
+}
+
+.parent-auth-page::after {
+  right: -14%;
+  bottom: -34%;
+  background: linear-gradient(145deg, rgba(255, 255, 255, .45), rgba(245, 204, 142, .14));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .72), 0 30px 90px rgba(153, 114, 71, .08);
+  transform: rotate(20deg);
+}
+
+.parent-auth-page .parent-auth-card,
+.parent-auth-page-login .parent-auth-card,
+.parent-auth-page-register .parent-auth-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 520px);
+  margin: auto;
+  padding: 34px 38px 30px;
+  border: 1px solid rgba(255, 255, 255, .88);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, .78);
+  box-shadow: 0 24px 70px rgba(43, 69, 64, .14), inset 0 1px 0 rgba(255, 255, 255, .96);
+  backdrop-filter: blur(22px) saturate(128%);
+  -webkit-backdrop-filter: blur(22px) saturate(128%);
+}
+
+.parent-auth-page .parent-auth-header { margin-bottom: 24px; }
+.parent-auth-page .parent-auth-header > .brand { flex: none; }
+.parent-auth-page .parent-auth-home-link { color: #536d68; font-size: 12px; }
+.parent-auth-page .parent-auth-eyebrow { margin-bottom: 8px; color: #317784; font-size: 10px; letter-spacing: 1.15px; }
+.parent-auth-page .parent-auth-card h1 { margin-bottom: 9px; font-size: clamp(30px, 4vw, 36px); line-height: 1.14; letter-spacing: -1.35px; }
+.parent-auth-page .parent-auth-description { color: #58615d; font-size: 14px; line-height: 1.65; }
+.parent-auth-page .parent-auth-form { gap: 16px; margin-top: 21px; }
+.parent-auth-page .parent-auth-form > label,
+.parent-auth-page .registration-fields > label { gap: 7px; color: #414a46; font-size: 12px; font-weight: 700; }
+
+.parent-auth-page .parent-auth-icon-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.parent-auth-page .parent-field-icon {
+  position: absolute;
+  z-index: 1;
+  left: 14px;
+  flex: none;
+  color: #638984;
+  pointer-events: none;
+}
+
+.parent-auth-page .parent-auth-icon-field > input,
+.parent-auth-page .parent-password-field > input {
+  min-height: 50px;
+  padding: 12px 14px 12px 43px !important;
+  border: 1px solid rgba(174, 193, 184, .72) !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, .82) !important;
+  color: #343a37;
+  font-size: 14px !important;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.parent-auth-page .parent-auth-icon-field > input::placeholder,
+.parent-auth-page .parent-password-field > input::placeholder { color: #8b9690; opacity: 1; }
+.parent-auth-page .parent-auth-icon-field > input:focus,
+.parent-auth-page .parent-password-field > input:focus { border-color: #3c8f9c !important; background: #fff !important; box-shadow: 0 0 0 4px rgba(60, 143, 156, .14); }
+.parent-auth-page .parent-password-field { min-width: 0; }
+.parent-auth-page .parent-password-field > input { padding-right: 52px !important; }
+.parent-auth-page .parent-password-field > button { right: 7px; width: 38px; height: 38px; border-radius: 9px; color: #526e68; }
+.parent-auth-page .parent-password-field > button:hover { background: rgba(60, 143, 156, .09); color: #286d79; }
+.parent-auth-page .parent-field-error { font-size: 11px !important; }
+.parent-auth-page .parent-login-options { margin-top: 1px; }
+.parent-auth-page .persistent-login-option { font-size: 11px !important; }
+.parent-auth-page .text-button { font-size: 11px; }
+.parent-auth-page .parent-submit { min-height: 50px; margin-top: 2px; border-radius: 12px; font-size: 14px; box-shadow: 0 8px 18px rgba(49, 119, 132, .16); }
+.parent-auth-page .parent-submit:hover { transform: translateY(-1px); box-shadow: 0 12px 24px rgba(49, 119, 132, .2); }
+.parent-auth-page .parent-auth-divider { margin: 4px 0; font-size: 10px; letter-spacing: .75px; }
+.parent-auth-page .google-button,
+.parent-auth-page .google-sign-in-wrap,
+.parent-auth-page .google-sign-in-widget,
+.parent-auth-page .google-sign-in-fallback { min-height: 48px; height: 48px; }
+.parent-auth-page .google-button { border-color: rgba(174, 193, 184, .72); border-radius: 12px; background: rgba(255, 255, 255, .76); font-size: 13px; }
+.parent-auth-page .google-button:hover { border-color: #a9c5bb; background: rgba(255, 255, 255, .96); }
+.parent-auth-page .parent-auth-switch { margin-top: 20px; color: #56615c; font-size: 12px; }
+.parent-auth-page .parent-api-note { color: #6d7872; font-size: 10px; }
+.parent-auth-page .parent-form-message { font-size: 12px; }
+.parent-auth-page .parent-auth-form a:focus-visible,
+.parent-auth-page .parent-auth-form button:focus-visible,
+.parent-auth-page .parent-auth-switch a:focus-visible,
+.parent-auth-page .parent-auth-home-link:focus-visible {
+  outline: 3px solid rgba(49, 119, 132, .55);
+  outline-offset: 3px;
+}
+
+/* Registration uses the same one-column field layout and rhythm as sign-in. */
+.parent-auth-page-register .parent-auth-card { padding: 31px 36px 28px; }
+.parent-auth-page-register .parent-auth-header { margin-bottom: 20px; }
+.parent-auth-page-register .parent-auth-eyebrow { margin-bottom: 8px; font-size: 10px; }
+.parent-auth-page-register .parent-auth-card h1 { margin-bottom: 6px; font-size: clamp(29px, 3.5vw, 35px); line-height: 1.16; letter-spacing: -1.2px; }
+.parent-auth-page-register .parent-auth-description { display: none; }
+.parent-auth-page-register .parent-auth-form { gap: 13px; margin-top: 18px; }
+.parent-auth-page-register .registration-fields { display: flex; flex-direction: column; gap: 11px; }
+.parent-auth-page-register .registration-fields > label { gap: 6px; font-size: 12px; }
+.parent-auth-page-register .registration-fields input:not([type="checkbox"]):not([type="radio"]) { min-height: 48px; padding-top: 11px; padding-bottom: 11px; border-radius: 11px; font-size: 13px; }
+.parent-auth-page-register .parent-field-hint { min-height: 0; margin-top: 0; font-size: 10px !important; line-height: 1.35; }
+.parent-auth-page-register .parent-submit { min-height: 50px; }
+.parent-auth-page-register .parent-registration-social { gap: 10px; margin-top: 14px; }
+.parent-auth-page-register .parent-registration-divider { font-size: 10px; }
+.parent-auth-page-register .parent-registration-social-stack { gap: 10px; }
+.parent-auth-page-register .parent-social-google-wrap,
+.parent-auth-page-register .google-sign-in-wrap,
+.parent-auth-page-register .google-sign-in-widget,
+.parent-auth-page-register .google-sign-in-fallback { height: 48px; }
+.parent-auth-page-register .parent-social-button { min-height: 48px; height: 48px; border-radius: 12px; font-size: 12px; }
+.parent-auth-page-register .parent-registration-social-notice { font-size: 11px; }
+.parent-auth-page-register .parent-auth-switch { margin-top: 18px; font-size: 12px; }
+
+@media (max-width: 600px) {
+  .parent-auth-page,
+  .parent-auth-page-login,
+  .parent-auth-page-register { align-items: start; padding: 24px 14px; }
+  .parent-auth-page .parent-auth-card,
+  .parent-auth-page-login .parent-auth-card,
+  .parent-auth-page-register .parent-auth-card { padding: 26px 22px 23px; border-radius: 21px; }
+  .parent-auth-page .parent-auth-header { margin-bottom: 20px; }
+  .parent-auth-page .parent-auth-card h1 { font-size: clamp(29px, 8vw, 34px); }
+  .parent-auth-page-register .registration-fields { gap: 10px; }
+  .parent-auth-page-register .parent-registration-social-stack { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .parent-auth-page .parent-auth-form { gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parent-auth-page *,
+  .parent-auth-page *::before,
+  .parent-auth-page *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }

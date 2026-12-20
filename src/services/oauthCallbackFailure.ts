@@ -5,6 +5,13 @@ export type OAuthCallbackStage =
   | 'profile_lookup'
   | 'credential_persistence';
 
+export type OAuthCallbackProvider = 'gmail' | 'calendar';
+
+export interface OAuthCallbackFailureDetails {
+  code: string;
+  statusCode: number;
+}
+
 const safeProviderErrors = new Set([
   'access_denied',
   'invalid_client',
@@ -117,4 +124,88 @@ export class OAuthCallbackFailure extends Error {
   }
 
   readonly diagnostic: ReturnType<typeof getDiagnosticMetadata>;
+}
+
+export function getOAuthProviderErrorDetails(
+  provider: OAuthCallbackProvider,
+  providerError: string
+): OAuthCallbackFailureDetails {
+  const prefix = provider === 'gmail' ? 'GMAIL' : 'CALENDAR';
+  if (providerError === 'access_denied') {
+    return { code: `${prefix}_AUTHORIZATION_CANCELLED`, statusCode: 400 };
+  }
+  if (providerError === 'redirect_uri_mismatch') {
+    return { code: `${prefix}_REDIRECT_URI_MISMATCH`, statusCode: 503 };
+  }
+  if (
+    providerError === 'invalid_client' ||
+    providerError === 'unauthorized_client'
+  ) {
+    return { code: `${prefix}_OAUTH_CLIENT_REJECTED`, statusCode: 503 };
+  }
+  if (providerError === 'invalid_scope') {
+    return { code: `${prefix}_SCOPE_CONFIGURATION_INVALID`, statusCode: 503 };
+  }
+  if (
+    providerError === 'server_error' ||
+    providerError === 'temporarily_unavailable'
+  ) {
+    return { code: `${prefix}_PROVIDER_UNAVAILABLE`, statusCode: 502 };
+  }
+  return { code: `${prefix}_AUTHORIZATION_FAILED`, statusCode: 400 };
+}
+
+export function getOAuthCallbackFailureDetails(
+  provider: OAuthCallbackProvider,
+  error: unknown
+): OAuthCallbackFailureDetails {
+  const prefix = provider === 'gmail' ? 'GMAIL' : 'CALENDAR';
+  if (!(error instanceof OAuthCallbackFailure)) {
+    return { code: `${prefix}_OAUTH_FAILED`, statusCode: 502 };
+  }
+
+  const providerError = error.diagnostic.providerError;
+  if (providerError === 'redirect_uri_mismatch') {
+    return { code: `${prefix}_REDIRECT_URI_MISMATCH`, statusCode: 503 };
+  }
+  if (
+    providerError === 'invalid_client' ||
+    providerError === 'unauthorized_client'
+  ) {
+    return { code: `${prefix}_OAUTH_CLIENT_REJECTED`, statusCode: 503 };
+  }
+  if (providerError === 'invalid_grant') {
+    return { code: `${prefix}_AUTHORIZATION_CODE_INVALID`, statusCode: 400 };
+  }
+  if (
+    providerError === 'server_error' ||
+    providerError === 'temporarily_unavailable' ||
+    ['EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT']
+      .includes(providerError || '')
+  ) {
+    return { code: `${prefix}_PROVIDER_UNAVAILABLE`, statusCode: 502 };
+  }
+  if (error.stage === 'token_exchange') {
+    return { code: `${prefix}_TOKEN_EXCHANGE_FAILED`, statusCode: 502 };
+  }
+  if (error.stage === 'token_validation') {
+    return { code: `${prefix}_TOKEN_VALIDATION_FAILED`, statusCode: 502 };
+  }
+  if (error.stage === 'scope_validation') {
+    return { code: `${prefix}_SCOPE_MISSING`, statusCode: 403 };
+  }
+  if (error.stage === 'profile_lookup') {
+    return { code: `${prefix}_PROFILE_LOOKUP_FAILED`, statusCode: 502 };
+  }
+  if (
+    provider === 'gmail' &&
+    error.stage === 'credential_persistence' &&
+    error.diagnostic.ownershipScenario === 'different_user'
+  ) {
+    return { code: 'GMAIL_ACCOUNT_ALREADY_LINKED', statusCode: 409 };
+  }
+  if (error.stage === 'credential_persistence') {
+    return { code: `${prefix}_CONNECTION_SAVE_FAILED`, statusCode: 500 };
+  }
+  return { code: `${prefix}_OAUTH_FAILED`, statusCode: 502 };
 }

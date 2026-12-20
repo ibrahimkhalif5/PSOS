@@ -75,30 +75,13 @@ describe('parent authentication service contracts', () => {
     const input = {
       confirmDeletion: true,
       scope: 'account',
-      reason: 'privacy_concerns',
+      reason: 'other',
+      explanation: 'A brief explanation.',
       currentPassword: 'current-password',
     }
     apiRequest.mockResolvedValue(response)
 
     await expect(requestAccountDeletion(input)).resolves.toEqual(response)
-    expect(apiRequest).toHaveBeenCalledWith('/api/auth/account-deletion', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
-  })
-
-  it('sends the Other explanation with the existing deletion request', async () => {
-    const input = {
-      confirmDeletion: true,
-      scope: 'account',
-      reason: 'other',
-      reasonExplanation: 'The service did not meet my needs.',
-      currentPassword: 'P@ssw0rd-Example',
-    }
-    apiRequest.mockResolvedValue({ data: { deletionCompleted: true } })
-
-    await requestAccountDeletion(input)
-
     expect(apiRequest).toHaveBeenCalledWith('/api/auth/account-deletion', {
       method: 'POST',
       body: JSON.stringify(input),

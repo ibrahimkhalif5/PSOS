@@ -15,6 +15,19 @@ function renderInRouter(element, initialEntry) {
 }
 
 describe('parent authentication pages', () => {
+  it('uses exactly one shared Google authentication component from both entry points', () => {
+    const loginMarkup = renderInRouter(createElement(ParentLogin), {
+      pathname: '/login',
+      state: { parentSessionCheckedUnauthenticated: true },
+    })
+    const registrationMarkup = renderInRouter(createElement(ParentRegister), {
+      pathname: '/register',
+    })
+
+    expect(loginMarkup.match(/class="google-authentication"/g)).toHaveLength(1)
+    expect(registrationMarkup.match(/class="google-authentication"/g)).toHaveLength(1)
+  })
+
   it('renders the compact registration card, registration details, and password visibility controls', () => {
     const markup = renderInRouter(createElement(ParentRegister), {
       pathname: '/register',
@@ -42,8 +55,11 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('<fieldset class="registration-fields">')
     expect(markup).not.toContain('registration-consent-option')
     expect(markup).toContain('class="button parent-submit" type="submit"')
+    expect(markup.match(/parent-field-icon"/g)).toHaveLength(5)
+    expect(markup.match(/parent-field-icon"/g)).toHaveLength(5)
     expect(markup).toContain('Continue with Google')
-    expect(markup).toContain('aria-haspopup="dialog"')
+    expect(markup).toContain('class="google-authentication"')
+    expect(markup).not.toContain('aria-haspopup="dialog"')
     expect(markup).toContain('Continue with Apple')
     expect(markup).toContain('parent-social-google-wrap')
     expect(markup).toContain('parent-social-apple')
@@ -71,11 +87,14 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('Welcome back')
     expect(markup).toContain('Your family space is ready when you are.')
     expect(markup).toContain('Continue with Google')
+    expect(markup).toContain('class="google-authentication"')
     expect(markup).not.toContain('Continue with Apple')
     expect(markup).not.toContain('VITE_GOOGLE_CLIENT_ID')
     expect(markup).toContain('parent-auth-divider')
     expect(markup).toContain('autoComplete="email"')
     expect(markup).toContain('autoComplete="current-password"')
+    expect(markup.match(/parent-field-icon"/g)).toHaveLength(2)
+    expect(markup.match(/parent-field-icon"/g)).toHaveLength(2)
     expect(markup).toContain('Forgot password?')
     expect(markup).toContain('Create an account')
     expect(markup).toContain('Keep me signed in')
@@ -110,5 +129,11 @@ describe('parent authentication pages', () => {
 
     expect(markup).toContain('href="/parent/settings"')
     expect(markup).toContain('Back to Account Settings')
+    expect(markup).toContain('Forgot your password?')
+    expect(markup).toContain('parent-field-icon"')
+    expect(markup).toContain('Send reset link')
+    expect(markup).toContain('Forgot your password?')
+    expect(markup).toContain('parent-field-icon"')
+    expect(markup).toContain('Send reset link')
   })
 })

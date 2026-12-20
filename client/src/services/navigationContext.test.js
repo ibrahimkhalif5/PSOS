@@ -18,4 +18,11 @@ describe('safe contextual navigation', () => {
     expect(getSafeInternalLocation({ pathname: '/register', search: 'https://outside.example' }, '/')).toEqual({ pathname: '/', search: '', hash: '' })
     expect(getContextualBackLabel({ pathname: '/not-a-known-page' })).toBe('Back to Home')
   })
+
+  it('uses the sidebar destination names in contextual back labels', () => {
+    expect(getContextualBackLabel({ pathname: '/parent/calendar' })).toBe('Back to My Calendar')
+    expect(getContextualBackLabel({ pathname: '/parent/actions' })).toBe('Back to Shared Tasks')
+    expect(getContextualBackLabel({ pathname: '/parent/family' })).toBe('Back to My Family')
+    expect(getContextualBackLabel({ pathname: '/parent/ai-analysis' })).toBe('Back to AI Analysis')
+  })
 })

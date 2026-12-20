@@ -1,11 +1,33 @@
 import { useRef, useState } from 'react'
 import * as AlertDialog from '@radix-ui/react-alert-dialog'
 import { CircleHelp, LoaderCircle, PencilLine, Trash2 } from 'lucide-react'
+import { runConfirmDialogSecondaryAction } from './confirmDialogActions'
 
 const confirmationIcons = {
   default: PencilLine,
   destructive: Trash2,
   general: CircleHelp,
+}
+
+export function ConfirmDialogSecondaryAction({
+  action,
+  disabled = false,
+  onOpenChange,
+}) {
+  function select() {
+    if (disabled) return
+    runConfirmDialogSecondaryAction(action, onOpenChange)
+  }
+
+  return <button
+    className="ps-confirm-secondary-action"
+    type="button"
+    onClick={select}
+    disabled={disabled}
+  >
+    <span>{action.label}</span>
+    {action.badge && <small>{action.badge}</small>}
+  </button>
 }
 
 export function ConfirmDialog({
@@ -19,7 +41,9 @@ export function ConfirmDialog({
   eyebrow = 'Please confirm',
   onConfirm,
   onError,
+  secondaryAction,
   isLoading = false,
+  className = '',
 }) {
   const [submitting, setSubmitting] = useState(false)
   const submitLock = useRef(false)
@@ -51,7 +75,7 @@ export function ConfirmDialog({
     <AlertDialog.Portal>
       <AlertDialog.Overlay className="ps-confirm-overlay" />
       <AlertDialog.Content
-        className={`ps-confirm-dialog ps-confirm-dialog--${variant}`}
+        className={['ps-confirm-dialog', `ps-confirm-dialog--${variant}`, className].filter(Boolean).join(' ')}
         onEscapeKeyDown={(event) => { if (busy) event.preventDefault() }}
         onPointerDownOutside={(event) => { if (busy) event.preventDefault() }}
       >
@@ -59,6 +83,11 @@ export function ConfirmDialog({
         <p className="ps-confirm-eyebrow">{eyebrow}</p>
         <AlertDialog.Title className="ps-confirm-title">{title}</AlertDialog.Title>
         <AlertDialog.Description className="ps-confirm-description">{description}</AlertDialog.Description>
+        {secondaryAction && <ConfirmDialogSecondaryAction
+          action={secondaryAction}
+          disabled={busy}
+          onOpenChange={onOpenChange}
+        />}
         <div className="ps-confirm-actions">
           <AlertDialog.Cancel asChild>
             <button className="ps-confirm-button ps-confirm-button--cancel" type="button" disabled={busy}>{cancelText}</button>

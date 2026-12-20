@@ -261,7 +261,7 @@ function createSetupSteps(input: {
       id: 'household',
       title: 'Create or join a household',
       status: input.hasHousehold ? 'complete' : 'not_started',
-      required: false,
+      required: true,
       actionable: true,
       navigationId: 'household-settings'
     },
@@ -430,9 +430,10 @@ export async function getDashboardForUser(
     },
     hasSavedSummaryPreferences: savedSummaryPreferences !== null
   });
-  const setupComplete = setupSteps
-    .filter((step) => step.required)
-    .every((step) => step.status === 'complete');
+  const requiredSteps = setupSteps.filter((step) => step.required);
+  const setupComplete =
+    requiredSteps.length > 0 &&
+    requiredSteps.every((step) => step.status === 'complete');
   const incompleteSteps = setupSteps
     .filter((step) => step.actionable && step.status !== 'complete')
     .slice(0, 5);

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { CalendarDays, ChevronDown, ChevronRight, Mail, Search, ShieldCheck, Unplug, X } from 'lucide-react'
+import { useNavigate, useOutletContext } from 'react-router-dom'
+import { CalendarDays, ChevronDown, ChevronRight, Mail, Search, ShieldCheck, Unplug } from 'lucide-react'
 import { getGmailAuthorizationUrl, listGmailConnections, searchGmailSenders, listGmailLabels, getGmailPreferences, saveGmailPreferences, disconnectGmail } from '../services/gmailService'
 import { getCalendarAuthorizationUrl, listCalendarConnections, listAvailableCalendars, getSelectedCalendarIds, saveSelectedCalendarIds, disconnectCalendar } from '../services/calendarService'
-import { PrivacyPolicyContent } from '../../../components/legal/PrivacyPolicyContent'
+import { LegalPolicyTrigger } from '../../../components/legal/LegalPolicyDialog'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
 import { showError, showLoading, showWarning, updateToast } from '../../../components/ui/notifications/toastService'
 import { getOAuthCallbackFailureMessage, getOAuthPopupClosedMessage } from '../services/oauthMessages'
-import { getReturnNavigationState } from '../../../services/navigationContext'
-import { launchOAuthPopup } from '../../../services/oauthPopup'
+import { launchOAuthPopup } from '../services/oauthPopup'
+import { OAuthRecoveryActions } from '../components/OAuthRecoveryActions'
 
 const providers = [
   {
@@ -17,6 +17,7 @@ const providers = [
     icon: Mail,
     description: 'Connect Gmail to discover email senders and labels for your family information.',
     transparency: 'Read-only access. Automated email processing is not currently available.',
+    optionalSetup: true,
   },
   {
     id: 'calendar',
@@ -24,18 +25,19 @@ const providers = [
     icon: CalendarDays,
     description: 'Connect Google Calendar to view selected events and, if you choose, create or update timed events.',
     transparency: 'Reading is separate from optional event-write permission. ParentSOS never sends invitations or deletes events.',
+    optionalSetup: true,
   },
 ]
 
 function describeError(error, provider) {
   if (error.status === 401) return 'Your session has expired. Sign in again and retry.'
-  if (error.status === 403) return error.message || 'You don’t have permission to complete this action.'
+  if (error.status === 403) return `We couldn't update your ${provider} connection. Check your account access and try again.`
   if (error.status === 404) return 'This connection is no longer available. Refresh the page to see current connections.'
-  if (error.status === 409) return error.message || 'Reconnect this Google account to continue.'
+  if (error.status === 409) return 'Reconnect this Google account, then try again.'
   if (error.status === 429) return 'Google is temporarily unavailable. Wait a moment and try again.'
   if (error.status === 502) return `Google ${provider} could not be reached. Try again shortly.`
   if (error.status === 503) return `${provider} isn’t available to connect right now. Please try again later.`
-  return error.message || `The ${provider} request could not be completed.`
+  return `We couldn't update your ${provider} connection. Please try again.`
 }
 
 function connectionStamp(connection) {
@@ -43,12 +45,15 @@ function connectionStamp(connection) {
 }
 
 function hasConnectionChanged(before, connections) {
-  return connections.find((connection) => !before.has(connection.id) || before.get(connection.id) !== connectionStamp(connection))
+  return connections.find((connection) => (
+    !before.has(connection.id) ||
+    before.get(connection.id) !== connectionStamp(connection)
+  ))
 }
 
 export default function ConnectedAccountsPage() {
-  const location = useLocation()
-  const legalReturnState = getReturnNavigationState(location)
+  const navigate = useNavigate()
+  const { openLegalPolicy } = useOutletContext() || {}
   const [gmailConnections, setGmailConnections] = useState([])
   const [calendarConnections, setCalendarConnections] = useState([])
   const [gmailDetails, setGmailDetails] = useState({})
@@ -59,13 +64,11 @@ export default function ConnectedAccountsPage() {
   const [pageError, setPageError] = useState('')
   const [connectBusy, setConnectBusy] = useState('')
   const [connectMessage, setConnectMessage] = useState('')
+  const [authorizationRecovery, setAuthorizationRecovery] = useState(null)
   const [confirmation, setConfirmation] = useState(null)
   const [busyAction, setBusyAction] = useState(false)
-  const [privacyOpen, setPrivacyOpen] = useState(false)
   const mounted = useRef(false)
   const oauthPopup = useRef(null)
-  const privacyDialog = useRef(null)
-  const privacyTrigger = useRef(null)
   const searchSequence = useRef(new Map())
 
   const refreshConnections = useCallback(async () => {
@@ -97,38 +100,6 @@ export default function ConnectedAccountsPage() {
       oauthPopup.current?.cancel()
     }
   }, [refreshConnections])
-
-  useEffect(() => {
-    const dialog = privacyDialog.current
-    if (!dialog) return undefined
-    const previousBodyOverflow = document.body.style.overflow
-    const previousBodyPosition = document.body.style.position
-    const previousBodyTop = document.body.style.top
-    const previousBodyWidth = document.body.style.width
-    const previousDocumentOverflow = document.documentElement.style.overflow
-    const scrollY = window.scrollY
-    if (privacyOpen) {
-      if (!dialog.open) dialog.showModal()
-      document.body.style.overflow = 'hidden'
-      document.body.style.position = 'fixed'
-      document.body.style.top = `-${scrollY}px`
-      document.body.style.width = '100%'
-      document.documentElement.style.overflow = 'hidden'
-      dialog.querySelector('[data-privacy-close]')?.focus()
-    } else if (dialog.open) {
-      dialog.close()
-      privacyTrigger.current?.focus()
-    }
-    return () => {
-      if (dialog.open) dialog.close()
-      document.body.style.overflow = previousBodyOverflow
-      document.body.style.position = previousBodyPosition
-      document.body.style.top = previousBodyTop
-      document.body.style.width = previousBodyWidth
-      document.documentElement.style.overflow = previousDocumentOverflow
-      if (privacyOpen) window.scrollTo(0, scrollY)
-    }
-  }, [privacyOpen])
 
   function updateGmailDetail(id, update) {
     setGmailDetails((current) => ({
@@ -326,8 +297,13 @@ export default function ConnectedAccountsPage() {
 
   async function connectProvider(provider) {
     if (!consents[provider] || connectBusy) return
+    setAuthorizationRecovery(null)
+    setConnectMessage('')
     const source = provider === 'gmail' ? gmailConnections : calendarConnections
-    const before = new Map(source.map((connection) => [connection.id, connectionStamp(connection)]))
+    const before = new Map(source.map((connection) => [
+      connection.id,
+      connectionStamp(connection),
+    ]))
     const url = provider === 'gmail' ? getGmailAuthorizationUrl() : getCalendarAuthorizationUrl()
     const flow = launchOAuthPopup({
       url,
@@ -336,7 +312,8 @@ export default function ConnectedAccountsPage() {
         const connections = provider === 'gmail'
           ? await listGmailConnections()
           : await listCalendarConnections()
-        return Boolean(hasConnectionChanged(before, connections))
+        const changed = hasConnectionChanged(before, connections)
+        return Boolean(changed?.status === 'connected')
       },
     })
     if (!flow.opened) {
@@ -344,7 +321,9 @@ export default function ConnectedAccountsPage() {
         setConnectMessage('Another authorization window is already open. Finish or close it before starting another.')
         return
       }
-      setConnectMessage('The authorization window was blocked. Allow pop-ups for ParentSOS and try again.')
+      const message = 'The authorization window was blocked. Allow pop-ups for ParentSOS and try again.'
+      setConnectMessage(message)
+      setAuthorizationRecovery({ provider, canSkip: providers.find((item) => item.id === provider)?.optionalSetup === true })
       return
     }
     oauthPopup.current = flow
@@ -352,13 +331,23 @@ export default function ConnectedAccountsPage() {
     setConnectMessage(`Complete ${provider === 'gmail' ? 'Gmail' : 'Google Calendar'} authorization in the pop-up. We’ll let you know when it’s connected.`)
     try {
       const outcome = await flow.result
-      if (!mounted.current || outcome.status === 'cancelled') return
+      if (!mounted.current) return
+      if (outcome.status === 'cancelled') {
+        const code = provider === 'gmail' ? 'GMAIL_AUTHORIZATION_CANCELLED' : 'CALENDAR_AUTHORIZATION_CANCELLED'
+        const message = getOAuthCallbackFailureMessage(provider, { code })
+        setConnectMessage(message)
+        setAuthorizationRecovery({ provider, canSkip: providers.find((item) => item.id === provider)?.optionalSetup === true })
+        showWarning('Authorization not completed', message)
+        return
+      }
 
       const latest = await refreshConnections()
       const latestConnections = provider === 'gmail' ? latest.gmail : latest.calendar
-      const updated = hasConnectionChanged(before, latestConnections)
-      if (outcome.status === 'success' || updated) {
-        const connected = updated || latestConnections[0]
+      const changed = hasConnectionChanged(before, latestConnections)
+      const connectedUpdate = changed?.status === 'connected' ? changed : undefined
+      if (outcome.status === 'success' || connectedUpdate) {
+        const connected = connectedUpdate ||
+          latestConnections.find((item) => item.status === 'connected')
         setConnectMessage('Authorization completed. Your connection status has been refreshed.')
         if (connected) {
           updateToast(
@@ -373,10 +362,11 @@ export default function ConnectedAccountsPage() {
       } else if (outcome.status === 'failure') {
         const message = getOAuthCallbackFailureMessage(provider, { code: outcome.code })
         setConnectMessage(message)
+        setAuthorizationRecovery({ provider, canSkip: providers.find((item) => item.id === provider)?.optionalSetup === true })
         if (outcome.code?.endsWith('_AUTHORIZATION_CANCELLED')) {
-          showWarning('Google Authorization Not Completed', message, { id: 'parentsos-oauth-incomplete' })
+          showWarning('Authorization not completed', message, { id: 'parentsos-oauth-incomplete' })
         } else {
-          showError('Google Authorization Could Not Be Completed', message)
+          showError('Authorization could not be completed', message)
         }
       } else {
         const popupClosed = outcome.status === 'closed'
@@ -387,13 +377,15 @@ export default function ConnectedAccountsPage() {
           outcome.status === 'timeout',
         )
         setConnectMessage(message)
-        showWarning('Google Authorization Not Completed', message, { id: 'parentsos-oauth-incomplete' })
+        setAuthorizationRecovery({ provider, canSkip: providers.find((item) => item.id === provider)?.optionalSetup === true })
+        showWarning('Authorization not completed', message)
       }
     } catch (error) {
       if (mounted.current) {
         const message = describeError(error, provider === 'gmail' ? 'Gmail' : 'Calendar')
         setConnectMessage(message)
-        showError('Google Authorization Could Not Be Completed', message)
+        setAuthorizationRecovery({ provider, canSkip: providers.find((item) => item.id === provider)?.optionalSetup === true })
+        showError('Authorization could not be completed', message)
       }
     } finally {
       if (oauthPopup.current === flow) oauthPopup.current = null
@@ -427,6 +419,16 @@ export default function ConnectedAccountsPage() {
     <div className="parent-page-heading"><div><p className="parent-eyebrow">ACCOUNT CONNECTIONS</p><h1>Connected accounts</h1><p>Choose which Google services you want to connect.</p></div></div>
     {pageError && <p className="parent-form-message is-error" role="alert">{pageError} <button type="button" className="text-button" onClick={() => { setLoading(true); setPageError(''); refreshConnections().catch(() => {}) }}>Retry</button></p>}
     {connectMessage && <p className="parent-inline-notice" role="status">{connectMessage}</p>}
+    {authorizationRecovery && <OAuthRecoveryActions
+      canSkip={authorizationRecovery.canSkip}
+      busy={Boolean(connectBusy) || !consents[authorizationRecovery.provider]}
+      onRetry={() => connectProvider(authorizationRecovery.provider)}
+      onSkip={() => {
+        setAuthorizationRecovery(null)
+        setConnectMessage('')
+        navigate('/parent/dashboard')
+      }}
+    />}
     {loading && <p className="parent-inline-notice" role="status">Loading connected accounts…</p>}
     <section className="connected-integrations" aria-label="Google account integrations">{providers.map(({ id, name, icon: Icon, description, transparency }) => {
       const connections = id === 'gmail' ? gmailConnections : calendarConnections
@@ -496,8 +498,9 @@ export default function ConnectedAccountsPage() {
         <button type="button" className="button small-parent-button integration-connect-button" disabled={!consents[id] || Boolean(connectBusy)} onClick={() => connectProvider(id)}><ShieldCheck size={15} /> {isConnecting ? 'Waiting for Google…' : connections.length ? `Connect another ${name} account` : `Connect ${name}`}</button>
       </article>
     })}</section>
-    <p className="integration-privacy-link"><Link to="/privacy-policy" state={legalReturnState}>Read our Privacy Policy</Link></p>
+    <p className="integration-privacy-link"><LegalPolicyTrigger policyType="privacy" onOpen={openLegalPolicy}>Read our Privacy Policy</LegalPolicyTrigger></p>
     <ConfirmDialog
+      className="parent-glass-dialog"
       open={Boolean(confirmation)}
       onOpenChange={(open) => { if (!open && !busyAction) setConfirmation(null) }}
       eyebrow="Disconnect account"
@@ -509,27 +512,5 @@ export default function ConnectedAccountsPage() {
       onConfirm={disconnectConfirmed}
       isLoading={busyAction}
     />
-    <dialog
-      ref={privacyDialog}
-      className="privacy-policy-dialog"
-      aria-modal="true"
-      aria-labelledby="privacy-policy-dialog-title"
-      onCancel={(event) => { event.preventDefault(); setPrivacyOpen(false) }}
-      onClick={(event) => { if (event.target === privacyDialog.current) setPrivacyOpen(false) }}
-    >
-      <div className="privacy-policy-dialog__surface">
-        <header className="privacy-policy-dialog__header">
-          <div><p className="parent-eyebrow">PARENTSOS LEGAL INFORMATION</p><h2 id="privacy-policy-dialog-title">Privacy Policy</h2></div>
-          <button type="button" className="privacy-policy-dialog__close" data-privacy-close aria-label="Close Privacy Policy" onClick={() => setPrivacyOpen(false)}><X size={20} /></button>
-        </header>
-        <div className="privacy-policy-dialog__body" tabIndex={0} aria-label="Privacy Policy text">
-          <div className="legal-copy privacy-policy-dialog__copy"><PrivacyPolicyContent /></div>
-        </div>
-        <footer className="privacy-policy-dialog__footer">
-          <span>Return to Connected Accounts when you’re finished reading.</span>
-          <button type="button" className="button small-parent-button" onClick={() => setPrivacyOpen(false)}>Close and return</button>
-        </footer>
-      </div>
-    </dialog>
   </div>
 }

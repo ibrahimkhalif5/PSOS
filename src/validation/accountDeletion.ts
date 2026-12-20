@@ -9,11 +9,9 @@ export interface AccountDeletionRequestInput {
   confirmDeletion: true;
   scope: AccountDeletionScope;
   reason: AccountDeletionReason;
-  reasonExplanation?: string;
+  explanation?: string;
   currentPassword?: string;
 }
-
-export const accountDeletionReasonExplanationMaxLength = 1_000;
 
 export type AccountDeletionRequestValidation =
   | { success: true; value: AccountDeletionRequestInput }
@@ -41,7 +39,7 @@ export function validateAccountDeletionRequestInput(
     'confirmDeletion',
     'scope',
     'reason',
-    'reasonExplanation',
+    'explanation',
     'currentPassword'
   ]);
   if (Object.keys(input).some((field) => !allowedFields.has(field))) {
@@ -61,11 +59,9 @@ export function validateAccountDeletionRequestInput(
   const currentPassword = input.currentPassword;
   const validCurrentPassword =
     typeof currentPassword === 'string' ? currentPassword : undefined;
-  const reasonExplanation = input.reasonExplanation;
-  const validReasonExplanation =
-    typeof reasonExplanation === 'string'
-      ? reasonExplanation.trim()
-      : undefined;
+  const explanation = input.explanation;
+  const validExplanation =
+    typeof explanation === 'string' ? explanation.trim() : undefined;
   if (input.confirmDeletion !== true) {
     errors.confirmDeletion = 'Explicit deletion confirmation is required.';
   }
@@ -76,31 +72,30 @@ export function validateAccountDeletionRequestInput(
     errors.reason = 'Select a valid deletion reason.';
   }
   if (
-    reasonExplanation !== undefined &&
-    (typeof reasonExplanation !== 'string' ||
-      reasonExplanation.trim().length === 0 ||
-      reasonExplanation.trim().length > accountDeletionReasonExplanationMaxLength)
+    explanation !== undefined &&
+    (typeof explanation !== 'string' ||
+      explanation.length > 2_000 ||
+      !explanation.trim())
   ) {
-    errors.reasonExplanation =
-      'Provide a brief explanation within the supported length.';
-  } else if (validReason === 'other' && validReasonExplanation === undefined) {
-    errors.reasonExplanation = 'An explanation is required when the reason is other.';
+    errors.explanation =
+      'Provide a non-empty explanation within the supported length.';
+  } else if (validReason === 'other' && validExplanation === undefined) {
+    errors.explanation = 'Explain why you are leaving.';
   } else if (
     validReason !== undefined &&
     validReason !== 'other' &&
-    reasonExplanation !== undefined
+    validExplanation !== undefined
   ) {
-    errors.reasonExplanation =
-      'An explanation is only accepted when the reason is other.';
+    errors.explanation =
+      'An explanation can only be provided for the other reason.';
   }
   if (
     currentPassword !== undefined &&
     (typeof currentPassword !== 'string' ||
-      currentPassword.length === 0 ||
       currentPassword.length > 1_024)
   ) {
     errors.currentPassword =
-      'Current password must be a non-empty string within the supported length.';
+      'Current password must be a string within the supported length.';
   }
   if (
     Object.keys(errors).length > 0 ||
@@ -116,9 +111,9 @@ export function validateAccountDeletionRequestInput(
       confirmDeletion: true,
       scope: validScope,
       reason: validReason,
-      ...(validReasonExplanation === undefined
+      ...(validExplanation === undefined
         ? {}
-        : { reasonExplanation: validReasonExplanation }),
+        : { explanation: validExplanation }),
       ...(validCurrentPassword === undefined
         ? {}
         : { currentPassword: validCurrentPassword })

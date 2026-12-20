@@ -1,27 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { AlertTriangle, House, LockKeyhole, ShieldCheck, Trash2, UserRound, UsersRound, X } from 'lucide-react'
 import { getAuthenticatedAccount, requestAccountDeletion, updateAccountProfile } from '../../auth/services/parentAuthService'
 import { AccountDeletionInlineError } from '../components/AccountDeletionInlineError'
 import { AccountDeletionPasswordField } from '../components/AccountDeletionPasswordField'
-import { AccountDeletionReasonField } from '../components/AccountDeletionReasonField'
 import { getDashboardData } from '../services/dashboardService'
 import { getMyHousehold } from '../services/householdService'
 import {
   getAccountDeletionReauthenticationNavigation,
   getAccountDeletionResumeState,
   hasRecentAuthentication,
+  requiresGoogleAccountDeletionReauthentication,
   requiresCurrentPassword,
 } from '../services/accountDeletionReauthentication'
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog/ConfirmDialog'
 import { showError, showLoading, showSuccess, updateToast } from '../../../components/ui/notifications/toastService'
 import { getReturnNavigationState } from '../../../services/navigationContext'
 import { accountDeletionErrorMessage } from './accountDeletionErrorMessage'
+import { getAccountDeletionConfirmationCopy } from './accountDeletionConfirmationCopy'
+import { LegalPolicyTrigger } from '../../../components/legal/LegalPolicyDialog'
 import {
-  accountDeletionReasonExplanationError,
+  ACCOUNT_DELETION_EXPLANATION_MAX_LENGTH,
   buildAccountDeletionRequest,
-  updateAccountDeletionReason,
-} from './accountDeletionReason'
+  changeAccountDeletionReason,
+  getAccountDeletionCurrentPasswordError,
+  getAccountDeletionExplanationError,
+} from './accountDeletionForm'
 
 const deletionReasons = [
   ['not_using_service', 'I no longer use ParentSOS'],
@@ -34,6 +38,7 @@ const deletionReasons = [
 export default function AccountSettingsPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { openLegalPolicy } = useOutletContext() || {}
   const accountManagementDialog = useRef(null)
   const resumedDeletion = useRef(getAccountDeletionResumeState(location.state?.resumeAccountDeletion)).current
   const resumedDeletionHandled = useRef(false)
@@ -54,9 +59,12 @@ export default function AccountSettingsPage() {
   const [notice, setNotice] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [deletionScope, setDeletionScope] = useState(() => resumedDeletion?.scope || 'account')
-  const [deletionReason, setDeletionReason] = useState(() => resumedDeletion?.reason || '')
-  const [deletionReasonExplanation, setDeletionReasonExplanation] = useState(() => resumedDeletion?.reasonExplanation || '')
-  const [deletionReasonExplanationError, setDeletionReasonExplanationError] = useState('')
+  const deletionConfirmationCopy = getAccountDeletionConfirmationCopy(deletionScope)
+  const [deletionFeedback, setDeletionFeedback] = useState(() => ({
+    reason: resumedDeletion?.reason || '',
+    explanation: resumedDeletion?.explanation || '',
+  }))
+  const [deletionExplanationError, setDeletionExplanationError] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [deletionConfirmed, setDeletionConfirmed] = useState(() => resumedDeletion?.deletionConfirmed || false)
   const [deletionError, setDeletionError] = useState('')
@@ -82,8 +90,11 @@ export default function AccountSettingsPage() {
       setDraft({ firstName: account.firstName || '', lastName: account.lastName || '' })
     }).catch((error) => {
       if (!active) return
-      setProfileError(error.message)
-      showError('Account Could Not Be Loaded', error.message, { id: 'account-profile-load-error' })
+      const message = error.status === 401
+        ? 'Your session ended. Sign in again to view your account settings.'
+        : 'Your profile could not load. Check your connection and try again.'
+      setProfileError(message)
+      showError('Account Could Not Be Loaded', message, { id: 'account-profile-load-error' })
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [attempt])
@@ -138,7 +149,11 @@ export default function AccountSettingsPage() {
       updateToast(toastId, 'success', 'Profile Updated', 'Your account details were saved.')
     } catch (error) {
       const details = error.details ? Object.values(error.details).join(' ') : ''
-      const message = [error.message, details].filter(Boolean).join(' ')
+      const message = error.status === 401
+        ? 'Your session ended. Sign in again before saving your profile.'
+        : error.status === 403
+          ? 'You do not have permission to change these profile details.'
+          : details || 'Your profile could not be updated. Check the details and try again.'
       setProfileError(message)
       updateToast(toastId, 'error', 'Profile Could Not Be Updated', message)
     } finally {
@@ -151,21 +166,26 @@ export default function AccountSettingsPage() {
     setDeletionError('')
     setDeletionErrorCode('')
     setDeletionResumeNotice('')
-    if (!deletionReason) {
+    const explanationError = getAccountDeletionExplanationError(
+      deletionFeedback.reason,
+      deletionFeedback.explanation,
+    )
+    setDeletionExplanationError(explanationError)
+    if (explanationError) return
+    if (!deletionFeedback.reason) {
       setDeletionError('Choose a reason before continuing.')
       return
     }
-    const reasonExplanationError = accountDeletionReasonExplanationError(
-      deletionReason,
-      deletionReasonExplanation,
-    )
-    if (reasonExplanationError) {
-      setDeletionReasonExplanationError(reasonExplanationError)
-      return
-    }
-    setDeletionReasonExplanationError('')
     if (!deletionConfirmed) {
       setDeletionError('Confirm that you understand this deletion is permanent.')
+      return
+    }
+    const currentPasswordError = getAccountDeletionCurrentPasswordError(
+      registrationMethod,
+      currentPassword,
+    )
+    if (currentPasswordError) {
+      setDeletionError(currentPasswordError)
       return
     }
     if (registrationMethod === 'google' && !hasRecentAuthentication(Date.now(), undefined, recentAuthenticationAt)) {
@@ -179,8 +199,8 @@ export default function AccountSettingsPage() {
   function redirectToGoogleReauthentication() {
     const navigation = getAccountDeletionReauthenticationNavigation(location, {
       scope: deletionScope,
-      reason: deletionReason,
-      reasonExplanation: deletionReasonExplanation,
+      reason: deletionFeedback.reason,
+      explanation: deletionFeedback.explanation,
       deletionConfirmed,
     })
     closeAccountManagement()
@@ -200,15 +220,16 @@ export default function AccountSettingsPage() {
     setDeletionError('')
     try {
       const result = await requestAccountDeletion(buildAccountDeletionRequest({
+        confirmDeletion: true,
         scope: deletionScope,
-        reason: deletionReason,
-        reasonExplanation: deletionReasonExplanation,
-        currentPassword: requiresCurrentPassword(registrationMethod) ? currentPassword : undefined,
+        reason: deletionFeedback.reason,
+        explanation: deletionFeedback.explanation,
+        ...(requiresCurrentPassword(registrationMethod) && currentPassword ? { currentPassword } : {}),
       }))
       if (!result.data?.deletionCompleted) {
         throw new Error('The account deletion could not be confirmed. Please try again.')
       }
-      showSuccess('Account deleted', 'Your ParentSOS account and associated data have been removed.')
+      showSuccess('Account deleted', 'Your ParentSOS account was deleted.')
       navigate('/login', { replace: true })
     } finally {
       setDeletingAccount(false)
@@ -216,7 +237,7 @@ export default function AccountSettingsPage() {
   }
 
   function handleAccountDeletionError(error) {
-    if (error.code === 'RECENT_AUTHENTICATION_REQUIRED' && registrationMethod === 'google') {
+    if (requiresGoogleAccountDeletionReauthentication(error, registrationMethod)) {
       redirectToGoogleReauthentication()
       return
     }
@@ -265,7 +286,11 @@ export default function AccountSettingsPage() {
 
     <section className="parent-panel privacy-settings-panel">
       <div className="preference-section-heading"><span className="preference-icon"><ShieldCheck size={18} /></span><div><h2>Privacy & family data</h2><p>Review the policy information and available account controls.</p></div></div>
-       <p className="settings-privacy-policy"><Link to="/privacy-policy" state={returnNavigationState}>Read the current Privacy Policy</Link> · <Link to="/terms-of-service" state={returnNavigationState}>Terms of Use</Link></p>
+        <p className="settings-privacy-policy">
+          <LegalPolicyTrigger policyType="privacy" onOpen={openLegalPolicy}>Read the current Privacy Policy</LegalPolicyTrigger>
+          {' · '}
+          <LegalPolicyTrigger policyType="terms" onOpen={openLegalPolicy}>Terms of Use</LegalPolicyTrigger>
+        </p>
       <p className="demo-footnote">A policy acknowledgement is not blanket consent for optional data processing. Gmail and calendar access require separate authorization.</p>
       <section className="account-management-card" aria-labelledby="account-management-title">
         <div className="account-management-card__icon" aria-hidden="true"><UsersRound size={21} /></div>
@@ -295,7 +320,7 @@ export default function AccountSettingsPage() {
           <div>
             <p className="parent-eyebrow">ACCOUNT MANAGEMENT</p>
             <h2 id="account-management-dialog-title">Manage Your Account</h2>
-            <p id="account-management-dialog-description">Choose what you want to request. Your choice is reviewed before anything is deleted.</p>
+            <p id="account-management-dialog-description">Choose what to delete. Review the effects before you confirm.</p>
           </div>
           <button className="account-management-dialog__close" type="button" aria-label="Close account management" onClick={closeAccountManagement}><X size={20} /></button>
         </header>
@@ -308,9 +333,9 @@ export default function AccountSettingsPage() {
                 <input type="radio" name="deletionScope" value="account" checked={deletionScope === 'account'} onChange={() => setDeletionScope('account')} />
                 <span className="deletion-option__icon" aria-hidden="true"><UserRound size={17} /></span>
                 <span className="deletion-option__content">
-                  <strong>Delete my account only</strong>
-                  <span>Your personal account and data will be removed. If you’re a co-parent, you’ll lose access to the shared household, family information, and shared features. The primary owner’s account and household will remain.</span>
-                  <span className="deletion-option__warning"><AlertTriangle size={14} />If you’re a co-parent, leave the shared household before deleting your account. If you own a household, it will also be deleted with your account; remove other adults’ access first.</span>
+                  <strong>Delete my account</strong>
+                  <span>Your account and related ParentsOS information will be removed. If you own a household, its family records will also be deleted after co-parent access has been removed.</span>
+                  <span className="deletion-option__warning"><AlertTriangle size={14} />If you have co-parent access, ask the primary owner to remove you in Family settings. If you own the household, remove the co-parent there first.</span>
                 </span>
               </label>
               <label className={`deletion-option${deletionScope === 'household' ? ' is-selected' : ''}`}>
@@ -318,38 +343,42 @@ export default function AccountSettingsPage() {
                 <span className="deletion-option__icon" aria-hidden="true"><House size={17} /></span>
                 <span className="deletion-option__content">
                   <strong>Delete my account and household</strong>
-                  <span>For the primary household owner. This removes the owner’s account, household, and family information. The co-parent’s personal account will remain, but they will lose access to the household.</span>
-                  <span className="deletion-option__warning"><AlertTriangle size={14} />Choose this only if you’re the primary owner. Ask the co-parent to leave the household first.</span>
+                  <span>For the primary owner. This removes your account, household, and family records. The other adult’s account is not deleted.</span>
+                  <span className="deletion-option__warning"><AlertTriangle size={14} />Remove all co-parent access in Family settings before continuing.</span>
                 </span>
               </label>
             </fieldset>
-            <AccountDeletionReasonField
-              reasons={deletionReasons}
-              reason={deletionReason}
-              onReasonChange={(event) => {
-                const next = updateAccountDeletionReason({
-                  reason: deletionReason,
-                  reasonExplanation: deletionReasonExplanation,
-                }, event.target.value)
-                setDeletionReason(next.reason)
-                setDeletionReasonExplanation(next.reasonExplanation)
-                setDeletionReasonExplanationError('')
-              }}
-              reasonExplanation={deletionReasonExplanation}
-              onReasonExplanationChange={(event) => {
-                setDeletionReasonExplanation(event.target.value)
-                if (event.target.value.trim()) setDeletionReasonExplanationError('')
-              }}
-              reasonExplanationError={deletionReasonExplanationError}
-              disabled={loading || deletingAccount}
-            />
+            <label className="settings-field">Reason for leaving<select value={deletionFeedback.reason} onChange={(event) => {
+              setDeletionFeedback((current) => changeAccountDeletionReason(current, event.target.value))
+              setDeletionExplanationError('')
+            }} required disabled={loading || deletingAccount}>
+              <option value="">Select a reason</option>
+              {deletionReasons.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            </select></label>
+            {deletionFeedback.reason === 'other' && <label className="settings-field deletion-explanation-field">
+              Please tell us why you're leaving
+              <textarea
+                value={deletionFeedback.explanation}
+                onChange={(event) => {
+                  setDeletionFeedback((current) => ({ ...current, explanation: event.target.value }))
+                  setDeletionExplanationError('')
+                }}
+                placeholder="Briefly explain your reason. Do not include sensitive details."
+                maxLength={ACCOUNT_DELETION_EXPLANATION_MAX_LENGTH}
+                required
+                aria-invalid={Boolean(deletionExplanationError)}
+                aria-describedby={deletionExplanationError ? 'deletion-explanation-error' : undefined}
+                disabled={loading || deletingAccount}
+              />
+              {deletionExplanationError && <span id="deletion-explanation-error" className="deletion-explanation-error" role="alert">{deletionExplanationError}</span>}
+            </label>}
             <AccountDeletionPasswordField
               registrationMethod={registrationMethod}
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               disabled={loading || authMethodLoading || deletingAccount}
             />
-            <label className="deletion-confirmation"><input type="checkbox" checked={deletionConfirmed} onChange={(event) => setDeletionConfirmed(event.target.checked)} disabled={loading || authMethodLoading || deletingAccount} /><span>I understand this action is permanent and cannot be undone.</span></label>
+            <label className="deletion-confirmation"><input type="checkbox" checked={deletionConfirmed} onChange={(event) => setDeletionConfirmed(event.target.checked)} disabled={loading || authMethodLoading || deletingAccount} /><span>I understand I can’t restore my account from ParentsOS.</span></label>
             {deletionError && <AccountDeletionInlineError
               code={deletionErrorCode}
               message={deletionError}
@@ -365,14 +394,13 @@ export default function AccountSettingsPage() {
     </dialog>
 
     <ConfirmDialog
+      className="parent-glass-dialog"
       open={deletionReviewOpen}
       onOpenChange={setDeletionReviewOpen}
-      eyebrow="Permanent account deletion"
-      title={deletionScope === 'household' ? 'Delete your account and household?' : 'Delete your account?'}
-      description={deletionScope === 'household'
-        ? 'Your account, household, and family information will be permanently deleted. Your co-parent’s personal account will remain, but they will lose access to the household. Ask them to leave before continuing. This cannot be undone.'
-        : 'Your account and personal data will be permanently deleted. If you’re a co-parent, leave the shared household first. If you own a household, it will also be deleted with your account. Ask other adults to leave first. This cannot be undone.'}
-      confirmText="Permanently delete"
+      eyebrow="Account deletion"
+      title={deletionConfirmationCopy.title}
+      description={deletionConfirmationCopy.description}
+      confirmText="Delete account"
       cancelText="Keep my account"
       variant="destructive"
       onConfirm={confirmAccountDeletion}
