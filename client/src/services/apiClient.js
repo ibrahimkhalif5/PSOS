@@ -1,5 +1,9 @@
-export function resolveApiBaseUrl(configuredBaseUrl, isDevelopment) {
-  const configured = configuredBaseUrl?.trim()
+export function resolveApiBaseUrl(
+  configuredBaseUrl,
+  isDevelopment,
+  sameOriginFallback,
+) {
+  const configured = configuredBaseUrl?.trim() || sameOriginFallback
   if (!configured) {
     if (isDevelopment) return 'http://localhost:4000'
     throw new Error(
@@ -40,6 +44,9 @@ export function apiUrl(path) {
   const apiBaseUrl = resolveApiBaseUrl(
     import.meta.env.VITE_API_BASE_URL,
     import.meta.env.DEV,
+    !import.meta.env.DEV && typeof window !== 'undefined'
+      ? window.location.origin
+      : undefined,
   )
   return `${apiBaseUrl}${path}`
 }

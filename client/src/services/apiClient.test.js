@@ -12,6 +12,12 @@ describe('API base URL configuration', () => {
     )
   })
 
+  it('uses the current secure origin when frontend and API are deployed together', () => {
+    expect(
+      resolveApiBaseUrl('', false, 'https://parentsos.example/'),
+    ).toBe('https://parentsos.example')
+  })
+
   it('accepts a secure production API origin and removes its trailing slash', () => {
     expect(
       resolveApiBaseUrl('https://api.example.test/', false),

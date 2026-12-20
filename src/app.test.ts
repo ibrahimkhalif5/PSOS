@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { app } from './app.js';
+
+const frontendIndexPath = fileURLToPath(
+  new URL('../client/dist/index.html', import.meta.url)
+);
 
 describe('GET /api/health', () => {
   it('returns backend health information', async () => {
@@ -37,5 +43,27 @@ describe('GET /api/health', () => {
         else process.env[key] = value;
       });
     }
+  });
+});
+
+describe('frontend hosting', () => {
+  it.skipIf(!existsSync(frontendIndexPath))(
+    'serves the frontend at the root and on client-side routes',
+    async () => {
+      const rootResponse = await request(app).get('/');
+      const routeResponse = await request(app).get('/about');
+
+      expect(rootResponse.status).toBe(200);
+      expect(rootResponse.text).toContain('<div id="root"></div>');
+      expect(routeResponse.status).toBe(200);
+      expect(routeResponse.text).toContain('<div id="root"></div>');
+    }
+  );
+
+  it('keeps unknown API endpoints as JSON 404 responses', async () => {
+    const response = await request(app).get('/api/not-a-real-endpoint');
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Route not found' });
   });
 });

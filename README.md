@@ -16,6 +16,7 @@ This repository contains the Node.js + TypeScript backend for ParentSOS, includi
 git clone git@github.com:WIMTACHD202/ParentSOS.git
 cd ParentSOS
 npm install
+npm ci --prefix client
 ```
 
 ### Configure environment
@@ -46,6 +47,14 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+The build command creates the React frontend in `client/dist` and compiles the API into `dist`. Install frontend dependencies with `npm ci --prefix client` before building.
+
+## Railway deployment
+
+The Railway configuration builds both the React frontend and Express API in one service. The service serves the frontend at `/`, supports client-side routes such as `/about`, and keeps API endpoints under `/api`. The frontend uses the same deployed origin for API calls unless `VITE_API_BASE_URL` is explicitly set.
+
+Set the Railway backend variable `FRONTEND_ORIGIN` to the exact public origin assigned to this service (for example, `https://psos-production.up.railway.app`). Keep the health check path set to `/api/health`.
 
 ## Continuous integration
 

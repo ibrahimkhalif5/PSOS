@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -64,6 +66,17 @@ app.use(
   })
 );
 
+const frontendDistPath = fileURLToPath(
+  new URL('../client/dist/', import.meta.url)
+);
+const frontendIndexPath = fileURLToPath(
+  new URL('../client/dist/index.html', import.meta.url)
+);
+
+if (existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistPath));
+}
+
 app.use(healthRouter);
 app.use(authRouter);
 app.use(householdRouter);
@@ -73,6 +86,22 @@ app.use(gmailRouter);
 app.use(calendarRouter);
 app.use(summaryPreferencesRouter);
 app.use(dashboardRouter);
+
+if (existsSync(frontendIndexPath)) {
+  app.use((req, res, next) => {
+    if (
+      req.method !== 'GET' ||
+      req.path === '/api' ||
+      req.path.startsWith('/api/')
+    ) {
+      return next();
+    }
+
+    res.sendFile(frontendIndexPath, (error) => {
+      if (error) next(error);
+    });
+  });
+}
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found' });
