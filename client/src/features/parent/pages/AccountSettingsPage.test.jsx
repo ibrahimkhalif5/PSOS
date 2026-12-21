@@ -34,13 +34,11 @@ describe('account settings deletion controls', () => {
     expect(policyControls).not.toContain('href="/terms-of-service"')
   })
 
-  it('describes individual account deletion and the co-parent removal prerequisite accurately', () => {
+  it('describes personal account deletion and the co-parent removal prerequisite accurately', () => {
     const copy = getAccountDeletionConfirmationCopy('account')
 
     expect(copy.title).toBe('Delete your account?')
-    expect(copy.description).toContain('Your ParentSOS account and associated personal records will be deleted.')
-    expect(copy.description).toContain('If you own a household, its family records will also be deleted after co-parent access is removed.')
-    expect(copy.description).toContain('ask the household owner to remove your access in Family settings first.')
+    expect(copy.description).toBe('Your personal ParentSOS account and associated personal records will be deleted. If you are connected to a family as a co-parent, ask the household owner to remove your access in My Family settings before proceeding. Your deletion will not affect the other parent\'s separate ParentSOS account.')
     expect(copy.description).not.toMatch(/backups|Google data|deletion feedback/i)
   })
 

@@ -64,13 +64,17 @@ export function FamilyInsightsPanel({ dashboard, calendarState, onRetry }) {
   const metrics = getFamilyInsightsMetrics(dashboard, calendarState)
   const actions = getFamilyInsightsActions(dashboard, calendarState)
   const events = calendarState.status === 'events' ? calendarState.events.slice(0, 4) : []
+  const householdName = dashboard?.household?.name?.trim()
+  const insightsTitle = householdName
+    ? `${householdName} Family Insights`
+    : 'Family Insights'
 
   return <section className="parent-panel family-insights" aria-labelledby="family-insights-title">
     <header className="family-insights-header">
-      <span className="family-insights-mark" aria-hidden="true"><Sparkles size={20} /></span>
+        <span className="family-insights-mark" aria-hidden="true"><Sparkles size={20} /></span>
       <div className="family-insights-heading">
         <p className="parent-eyebrow">YOUR FAMILY, AT A GLANCE</p>
-        <h2 id="family-insights-title">Family Insights</h2>
+        <h2 id="family-insights-title">{insightsTitle}</h2>
         <p>A clearer picture of what matters to your family.</p>
       </div>
       <span className="family-insights-live"><i aria-hidden="true" />Live snapshot</span>

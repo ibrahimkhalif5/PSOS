@@ -43,6 +43,15 @@ describe('Family Insights dashboard section', () => {
     expect(markup).not.toContain('sample data')
   })
 
+  it('uses the household name in the insights heading', () => {
+    const markup = render(createElement(FamilyInsightsPanel, {
+      dashboard: { household: { id: 'household-1', name: 'centennial', familyMemberCount: 1 } },
+      calendarState: { status: 'not-connected', events: [], hasMore: false },
+    }))
+
+    expect(markup).toContain('<h2 id="family-insights-title">centennial Family Insights</h2>')
+  })
+
   it('provides a friendly no-household and no-calendar state without fabricated activity', () => {
     const markup = render(createElement(FamilyInsightsPanel, {
       dashboard: { household: { id: null, familyMemberCount: 0 } },

@@ -76,6 +76,14 @@ export function DashboardOpeningSections({ presentation, dashboard, refreshKey }
   </>
 }
 
+export function DashboardWelcome({ presentation }) {
+  return <div>
+    <p className="parent-eyebrow">YOUR FAMILY SPACE</p>
+    <h1>{presentation.greeting}{presentation.displayName ? `, ${presentation.displayName}` : ''}! <span className="dashboard-greeting-wave" aria-hidden="true">👋</span></h1>
+    <p>Here’s what’s happening in <strong>{presentation.householdName}</strong>.</p>
+  </div>
+}
+
 export function DashboardHouseholdPanel({ householdId, presentation, familyMemberState, invitationDetails, onRetry }) {
   return <section className="parent-panel dashboard-members-panel" aria-labelledby="dashboard-members-title">
     <div className="parent-panel-heading compact-heading">
@@ -331,7 +339,7 @@ export default function ParentDashboard() {
 
   return <div className="parent-dashboard-page">
     <div className="parent-welcome-row">
-      <div><p className="parent-eyebrow">YOUR FAMILY SPACE</p><h1>{presentation.greeting}{presentation.displayName ? `, ${presentation.displayName}` : ''}! <span className="dashboard-greeting-wave" aria-hidden="true">👋</span></h1><p>Here’s what’s happening in your family space.</p></div>
+      <DashboardWelcome presentation={presentation} />
       <div className="dashboard-date-pill"><CalendarDays size={20} aria-hidden="true" /><time dateTime={new Date().toISOString()}>{presentation.dateLabel}</time></div>
     </div>
 

@@ -8,6 +8,7 @@ import {
   DashboardHouseholdPanel,
   DashboardOpeningSections,
   DashboardStatGrid,
+  DashboardWelcome,
 } from './ParentDashboard'
 import { FamilyInsightsEvent } from '../components/FamilyInsightsEvent'
 
@@ -53,6 +54,19 @@ describe('ParentSOS dashboard presentation', () => {
     expect(markup).toContain('Your setup progress')
     expect(markup).not.toContain('>Setup complete<')
     expect(markup).not.toContain('>Setup complete<')
+  })
+
+  it('shows the household name in the dashboard welcome area', () => {
+    const markup = render(createElement(DashboardWelcome, {
+      presentation: {
+        greeting: 'Good evening',
+        displayName: 'Ibrahim',
+        householdName: 'Khalif Family',
+      },
+    }))
+
+    expect(markup).toContain('Good evening, Ibrahim!')
+    expect(markup).toContain('Here’s what’s happening in <strong>Khalif Family</strong>.')
   })
 
   it('preserves household links and displays API-backed family member details', () => {
