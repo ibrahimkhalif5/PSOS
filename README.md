@@ -1,6 +1,446 @@
-# ParentSOS Backend Skeleton
+# ParentSOS (ParentsOS) — Architecture, Data Flows, and API Reference
 
-This repository contains the Node.js + TypeScript backend for ParentSOS, including its Express/MongoDB foundation and initial User account schema.
+> **ParentsOS Architecture and DFD Documentation:** This document describes both the existing ParentsOS implementation and its intended complete architecture. Some processes and integrations are planned and may not yet be implemented. The diagrams illustrate the intended system, with planned functionality clearly identified.
+
+This repository contains the ParentsOS React/Vite frontend and Node.js + TypeScript Express/MongoDB backend, including account, household, family-member, Gmail, Calendar, and dashboard functionality.
+
+## Architecture and implementation status
+
+This README describes the PSOS repository at `C:\Users\user\Desktop\PSOS`; it does not assume that another ParentSOS repository has identical code. ParentSOS is the product name used in parts of the interface and API; ParentsOS is used here as the system name.
+
+Status labels refer to this repository's current implementation:
+
+- **IMPLEMENTED** — the current code has an end-to-end route or user flow for the described capability.
+- **PARTIALLY IMPLEMENTED** — some data, UI, or API pieces work, but the complete user-facing workflow is not available.
+- **PLANNED** — no complete implementation currently exists. A diagram edge marked PLANNED is an intended flow, not a working integration.
+
+At a high level, the React/Vite browser client sends credentialed JSON requests to the Express API. Express validates requests and authorization, reads or writes MongoDB through Mongoose, and calls Google or Resend only for the specific authorized operations described below. In production the built frontend is served by the same Express service; the API remains under `/api`. MongoDB also stores server-side sessions. Google Gmail and Calendar connections are user-owned and separate from shared household data.
+
+### Step 1 — User registration and authentication
+
+**Status: IMPLEMENTED** for email/password and Google Identity Services sign-in, email verification, and MongoDB-backed sessions.
+
+1. A parent opens the React frontend and chooses email/password registration or Google sign-in.
+2. For email/password registration, the frontend submits the requested profile, email, password, age confirmation, Terms of Service acceptance, and Privacy Policy acceptance to `POST /api/auth/register`. The backend validates the request and requires configured policy versions; it records consent versions and timestamps. Passwords are hashed before the user record is written to MongoDB.
+3. The backend creates an email-verification challenge. MongoDB stores only the token hash; Resend delivers the one-time verification link. The user must verify the address before password login. Password-reset challenges similarly store token hashes, expire, and are single-use.
+4. For Google sign-in, Google Identity Services returns a signed identity credential to the browser. The frontend sends that credential to `POST /api/auth/google`; it does not send Gmail or Calendar authorization tokens in this flow.
+5. The backend verifies the Google credential and checks its configured audience, issuer, expiration, stable Google subject, and verified email before using the identity. It looks up the account by Google subject. **Returning Google user:** the existing record is retrieved and registration consent is not requested again. **New Google user:** the frontend collects age/legal consent; the backend requires all confirmations and stores the configured policy versions and acceptance timestamps before creating the account.
+6. On successful email/password or Google authentication, Express regenerates the session, stores the user ID in the MongoDB-backed session store, and sets the `parentsos.sid` HttpOnly cookie. The browser then uses the cookie for protected requests and opens the ParentsOS dashboard.
+7. `GET /api/auth/me` returns a safe profile, not password hashes, session secrets, or Google credentials. Email verification and password reset do not themselves create a signed-in session.
+
+### Step 2 — Household creation and family management
+
+**Status: IMPLEMENTED** for household creation, family-member CRUD, co-parent invitation delivery/acceptance, and owner-controlled co-parent removal. **PARTIALLY IMPLEMENTED:** an invitee can accept an invitation, but there is no separate invitee-decline endpoint; the owner can cancel a pending invitation.
+
+1. An authenticated parent submits household name and optional location details to `POST /api/households`. The backend derives the owner from the session and creates a separate Household record in MongoDB. An account can own or join at most one household.
+2. An owner or accepted co-parent adds, lists, updates, or removes family-member profiles through the family-member API. The backend resolves the household from the authenticated session; the client cannot choose an arbitrary household ID. Member records are stored separately and scoped to the household.
+3. The household owner can invite one additional adult by email. The backend generates a single-use random token, stores only its SHA-256 hash in the invitation record, and asks Resend to deliver an invitation link. The raw token is placed in the URL fragment so it is not sent to the frontend server as part of the HTTP request.
+4. The invited adult signs in to their own verified ParentSOS account and submits the invitation token. The backend hashes and checks the token, status, and expiry; requires the signed-in email to match the invited address; and transactionally consumes the invitation and creates an accepted membership. Merely sending an email does not grant access.
+5. The household resolver grants the owner access by ownership and the co-parent access only while their membership is accepted. Both can read and manage household family-member records. Only the owner can invite, cancel invitations, or remove the co-parent. A pending, expired, cancelled, closed, or removed membership does not grant household access.
+6. Household sharing does not share the adults' individual ParentSOS accounts, Gmail connections, Calendar connections, credentials, or personal account settings.
+
+### Step 3 — Google account connections
+
+**Status: IMPLEMENTED** for separate Gmail and Google Calendar OAuth connections. These are distinct from Google sign-in.
+
+**Gmail flow**
+
+1. A signed-in parent starts Gmail connection from Connected Accounts. The backend binds short-lived OAuth state to that parent's server-side session and redirects the browser to Google.
+2. Google presents consent for `gmail.readonly`. After consent, Google redirects to the backend callback with an authorization code.
+3. The callback validates and consumes the session-bound state, exchanges the code for credentials, checks the granted scope, and retrieves the connected mailbox address.
+4. The backend encrypts access and refresh tokens with AES-256-GCM and stores them on a Gmail connection belonging to that ParentSOS user. Token values are never returned to the frontend.
+5. The implemented Gmail APIs can retrieve bounded sender metadata (including the `From` header) and label metadata and save per-connection sender/label preferences. They do **not** retrieve message bodies or attachments, continuously monitor the inbox, or create Gmail messages.
+
+**Google Calendar flow**
+
+1. A signed-in parent separately starts Calendar authorization. The backend binds OAuth state to the same user's session and redirects to Google's consent screen for Calendar-list and event read access.
+2. The callback verifies the state and granted scopes, exchanges the code, identifies the Google account, and stores encrypted credentials in a user-owned Calendar connection.
+3. The parent chooses which available calendars to include. Selected calendar IDs and granted scopes are stored on that user's connection.
+4. ParentsOS requests bounded event pages only from calendars selected on the user's own connection. Responses contain limited event fields such as ID, summary, status, start, and end; attendee data and OAuth tokens are not returned.
+5. **Calendar writes are separately implemented but require explicit additional consent.** The parent must initiate incremental authorization for `calendar.events`. Create, update, and single-event delete operations are limited to a selected calendar where Google reports an editable role; writes are not silently enabled by read consent. Gmail and Calendar authorization/credentials remain separate.
+
+### Step 4 — Dashboard and Family Insights
+
+**Status: PARTIALLY IMPLEMENTED.** The dashboard summary/setup API, household/family views, selected-calendar events, and current Family Insights view exist. Persistent notifications, document intelligence, task aggregation, and the dashboard's future activity sections do not.
+
+1. The frontend requests `GET /api/dashboard/me` using the session cookie. The backend reads the authenticated user's profile, accessible household, family-member count, that user's connection statuses/selections, and that user's summary preferences from MongoDB.
+2. The dashboard API returns a safe aggregate containing account/household details, counts, connection/setup states, summary preference preview, co-parent status where appropriate, and actionable incomplete setup steps. It reads MongoDB only; this endpoint does **not** call Google APIs or generate a family summary.
+3. The frontend separately requests the household's family-member records from `/api/family-members` and selected-calendar events through the Calendar API. For Family Insights, the client combines the dashboard response with permitted events from the selected calendars for the next seven days, then renders upcoming dates, household/profile counts, calendar state, and suggested next steps.
+4. Current suggested next steps derive from household setup and Calendar connection/selection state. The dashboard's `recentlyFound`, `needsAttention`, `suggestedActions`, and `recentSummaries` API sections are explicitly `not_implemented`; they do not imply that ingestion or AI analysis has occurred.
+5. **PARTIALLY IMPLEMENTED:** transient client toasts report the result of user actions and the dashboard shows connection/invitation status. There is no persistent notification inbox or event-driven notification service. Shared task and document data are not included in Family Insights.
+
+### Step 5 — Shared Tasks / Action Center
+
+**Status: PLANNED.** The Action Center is currently a placeholder and the API does not provide a shared-task model or task endpoints.
+
+The intended flow is: an authorized parent creates a task in the React client; the backend validates it and associates it with the authenticated household; an authorized parent assigns or shares it; other authorized household members retrieve it; and a member's status change is validated and persisted. Completed task state would then appear in the shared family workspace and, when implemented, Family Insights or reminders. None of task creation, assignment, storage, access rules, status updates, or completion notifications should be represented as a current feature.
+
+### Step 6 — Documents and Forms
+
+**Status: PLANNED.** The Documents & Forms page explicitly states that uploads, storage, text extraction, and review are unavailable.
+
+The intended flow is: a parent chooses a school notice, flyer, or family form in the frontend; the backend validates the file and household authorization; a future secure storage service persists the file and its metadata; a future text-extraction process produces text where supported; and authorized household members can retrieve the permitted document or extracted information. No upload API, document store, extraction worker, or document-sharing workflow currently exists. Storage technology, file limits, retention, and supported formats remain to be designed.
+
+### Step 7 — AI Analysis
+
+**Status: PLANNED.** No AI provider, model, API, analysis endpoint, or document-processing pipeline is configured or implemented. The AI Analysis page is a placeholder.
+
+The intended flow is: after a future authorized document upload, a secure extraction process obtains text; a future backend analysis process sends only the permitted content to an AI service whose provider is still undecided; the service identifies candidate dates, deadlines, activities, and reminders; the backend associates results with the correct household and returns them for a parent to review. Nothing should become a calendar event, task, or notification automatically without a separately designed and authorized workflow. Any later connection to Family Insights, calendar reminders, or shared tasks is also planned.
+
+### Step 8 — Notifications and daily family summaries
+
+**Status: PARTIALLY IMPLEMENTED.** Resend delivers account verification, password-reset, and household-invitation email. Parents can save daily/weekly summary preferences and see a calculated next-time preview. **PLANNED:** scheduling, summary generation, reminder aggregation, and daily-summary delivery.
+
+The current summary-preference API stores each user's frequency, local delivery time, time zone, weekday, and enabled state in MongoDB. It computes a time preview but reports `deliverySchedulingActive: false`. There is no background scheduler, no summary email job, and no active family-summary notification delivery. The current transactional Resend emails are generated by their respective user actions; they are not daily summaries.
+
+The intended future flow is: a scheduled process reads each eligible user's settings and authorized household/calendar/task/document inputs; a future analysis/summary process may prepare a concise family update; a notification service selects the permitted recipient and delivery channel; and the email provider delivers the message. Task/document inputs, scheduled jobs, AI-generated summaries, and notification delivery remain planned until actually implemented.
+
+### Step 9 — Account settings and security
+
+**Status: IMPLEMENTED** for safe profile updates, verification/password-reset flows, session management, ownership-scoped authorization, and immediate active-database account deletion with restrictions.
+
+- Profile updates change only permitted name fields; the API does not let a user change their email, role, household ownership, or password through that endpoint. Email/password recovery uses a one-time reset token whose hash is stored in MongoDB; successful reset changes the password hash and invalidates the user's sessions transactionally.
+- Sessions are stored in MongoDB for up to 24 hours. The `parentsos.sid` cookie is HttpOnly, host-only, Secure/SameSite=None in production, and not readable by browser JavaScript. Authenticated browser calls include credentials. State-changing endpoints also enforce the authorized frontend origin where required.
+- Password hashes use the configured PBKDF2-SHA256 password-hashing flow. Email-verification, password-reset, and household-invitation tokens are stored as hashes; Gmail and Calendar OAuth tokens are encrypted at rest and omitted from API responses. Google sign-in credentials and Google service OAuth grants are separate.
+- Household and family endpoints resolve access from the session and current owner/accepted-membership records. A co-parent cannot access another adult's private Google connections. An owner alone manages invitations and removes a co-parent.
+- Account deletion requires the current password for email/password accounts or recent Google reauthentication for Google-only accounts. A co-parent account cannot delete itself while it is a member; the owner must remove its access first. The owner cannot delete while another adult has accepted household membership.
+- There is no standalone household-only delete endpoint. When an eligible owner deletes their account, the account and its active personal records are removed transactionally; if the owner has a household and no other accepted adult, the household, family-member records, invitations, and memberships are also removed. The `scope` value is retained for request/feedback compatibility; it does not preserve the owned household during an otherwise successful account deletion. External Google account data and database backups are not erased by this operation.
+
+## Data Flow Diagrams
+
+The diagrams use solid arrows for implemented flows and dashed arrows for intended/planned flows. Each process or flow is labeled with its implementation status. MongoDB is the current persistent application/session store; future document storage and AI provider choices are intentionally unspecified.
+
+### Diagram 1 — Level 0: System Context DFD
+
+```mermaid
+flowchart LR
+  Parent["Parent / household owner"]
+  CoParent["Co-parent"]
+  GoogleIdentity["Google Identity Services"]
+  Gmail["Google Gmail API"]
+  Calendar["Google Calendar API"]
+  Email["Resend email provider"]
+  AI["AI service (PLANNED; provider TBD)"]
+  ParentsOS(("ParentsOS system"))
+
+  Parent -->|"Credentials, consent, household data, settings, and requests"| ParentsOS
+  ParentsOS -->|"Account/session results, household views, dashboard, and permitted events"| Parent
+  CoParent -->|"Sign-in, invitation acceptance, and authorized household requests"| ParentsOS
+  ParentsOS -->|"Invitation status and shared household/family views"| CoParent
+  GoogleIdentity -->|"Signed identity credential for sign-in (IMPLEMENTED)"| ParentsOS
+  ParentsOS -->|"Identity-token verification against Google signing keys (IMPLEMENTED)"| GoogleIdentity
+  ParentsOS -->|"Authorized Gmail metadata/label requests (IMPLEMENTED)"| Gmail
+  Gmail -->|"Permitted mailbox identity, sender metadata, and labels (IMPLEMENTED)"| ParentsOS
+  ParentsOS -->|"Authorized Calendar list, event-read, and explicitly consented event-write requests (IMPLEMENTED)"| Calendar
+  Calendar -->|"Selected calendar and limited event data/results (IMPLEMENTED)"| ParentsOS
+  ParentsOS -->|"Verification, reset, and invitation email requests (IMPLEMENTED); summaries (PLANNED)"| Email
+  Email -->|"Delivered transactional email (IMPLEMENTED); family summaries (PLANNED)"| Parent
+  Email -->|"Delivered household invitation (IMPLEMENTED)"| CoParent
+  ParentsOS -.->|"Future authorized document text and analysis request (PLANNED)"| AI
+  AI -.->|"Candidate dates, deadlines, and analysis results (PLANNED)"| ParentsOS
+```
+
+### Diagram 2 — Level 1: Overall ParentsOS DFD
+
+```mermaid
+flowchart LR
+  User["Parent or co-parent"]
+  Browser["React frontend in browser"]
+  API["Express API and authorization middleware"]
+  Mongo[(MongoDB: users, sessions, households, memberships, family members, invitations, connections, preferences, tokens, feedback)]
+  GoogleID["Google Identity Services"]
+  GmailAPI["Google Gmail API"]
+  CalendarAPI["Google Calendar API"]
+  Resend["Resend email provider"]
+  Scheduler["Background scheduler (PLANNED)"]
+  DocumentStore["Secure document storage (PLANNED; technology TBD)"]
+  AIService["AI service (PLANNED; provider TBD)"]
+
+  Auth["Authentication and session management (IMPLEMENTED)"]
+  Household["Household and co-parent management (IMPLEMENTED; invitee decline not implemented)"]
+  Family["Family-member management (IMPLEMENTED)"]
+  GoogleIntegration["Google integrations (IMPLEMENTED)"]
+  Dashboard["Dashboard aggregation and setup progress (IMPLEMENTED)"]
+  Insights["Family Insights rendering (PARTIALLY IMPLEMENTED)"]
+  Tasks["Shared Tasks / Action Center (PLANNED)"]
+  Documents["Documents and Forms (PLANNED)"]
+  Analysis["AI Analysis (PLANNED)"]
+  Notifications["Transactional email (IMPLEMENTED); scheduled notifications (PLANNED)"]
+  Account["Profile, reset, deletion, and security (IMPLEMENTED)"]
+
+  User -->|"User input and navigation"| Browser
+  Browser -->|"Credentialed JSON and browser navigation"| API
+  API -->|"JSON responses and secure session cookie"| Browser
+  API --> Auth
+  API --> Household
+  API --> Family
+  API --> GoogleIntegration
+  API --> Dashboard
+  API --> Account
+  Auth -->|"User, consent, token-hash and session reads/writes"| Mongo
+  Household -->|"Household, membership, invitation records"| Mongo
+  Family -->|"Household-scoped profiles"| Mongo
+  GoogleIntegration -->|"User-owned connection, selected IDs, encrypted OAuth credentials"| Mongo
+  Dashboard -->|"User-scoped dashboard reads"| Mongo
+  Account -->|"Profile, reset, session and deletion transactions"| Mongo
+  Auth -->|"Identity-token verification"| GoogleID
+  GoogleID -->|"Signed identity credential"| Browser
+  GoogleIntegration -->|"Scoped authorized API calls"| GmailAPI
+  GmailAPI -->|"Mailbox metadata and labels"| GoogleIntegration
+  GoogleIntegration -->|"Scoped selected-calendar reads and explicit writes"| CalendarAPI
+  CalendarAPI -->|"Calendar lists, selected events, and write results"| GoogleIntegration
+  Household -->|"Invitation email with one-time link"| Resend
+  Auth -->|"Verification and password-reset email"| Resend
+  Resend -->|"Transactional delivery"| User
+  Browser -->|"Dashboard response, family-member API data, selected Calendar events"| Insights
+  Dashboard -->|"Household, account, connection and setup summary"| Browser
+  GoogleIntegration -->|"Permitted Calendar event response"| Browser
+  Insights -->|"Family Insights and setup next steps"| Browser
+  Browser -.->|"Create, assign, share, and update tasks (PLANNED)"| Tasks
+  Tasks -.->|"Household tasks and status (PLANNED)"| Mongo
+  Browser -.->|"Upload document or form (PLANNED)"| Documents
+  Documents -.->|"Validated files and metadata (PLANNED)"| DocumentStore
+  DocumentStore -.->|"Document text for analysis (PLANNED)"| Analysis
+  Analysis -.->|"Authorized analysis request (PLANNED)"| AIService
+  AIService -.->|"Reviewed candidate insights (PLANNED)"| Analysis
+  Analysis -.->|"Reviewed insights for future household integrations (PLANNED)"| Insights
+  Mongo -.->|"Household and saved preference data (future job input)"| Scheduler
+  GoogleCalendar -.->|"Selected event data for a future digest (PLANNED)"| Scheduler
+  Scheduler -.->|"Future summary/reminder content (PLANNED)"| Notifications
+  Notifications -.->|"Future summary delivery (PLANNED)"| Resend
+```
+
+### Diagram 3 — Level 2: Authentication DFD
+
+```mermaid
+flowchart TD
+  Parent["Parent"]
+  React["React registration/login UI"]
+  Register["Validate registration fields, age and legal consent (IMPLEMENTED)"]
+  Hash["Hash password and attach policy versions/timestamps (IMPLEMENTED)"]
+  UserStore[(MongoDB users)]
+  Verification["Create verification challenge; store token hash (IMPLEMENTED)"]
+  TokenStore[(MongoDB verification and password-reset token hashes)]
+  Resend["Resend"]
+  Verify["Verify one-time email token and mark account verified (IMPLEMENTED)"]
+  Login["Validate email/password and verify password hash (IMPLEMENTED)"]
+  GIS["Google Identity Services"]
+  GoogleCredential["Signed Google identity credential"]
+  GoogleVerify["Verify signature, audience, issuer, expiry and verified email (IMPLEMENTED)"]
+  Lookup["Look up account by stable Google subject (IMPLEMENTED)"]
+  NewGoogle["For new Google user: require age/legal consent and create user (IMPLEMENTED)"]
+  ExistingGoogle["For returning Google user: retrieve existing account; no new consent prompt (IMPLEMENTED)"]
+  Session["Regenerate authenticated session and set parentsos.sid (IMPLEMENTED)"]
+  SessionStore[(MongoDB sessions)]
+  Dashboard["Protected dashboard/API requests"]
+
+  Parent -->|"Registration fields and explicit consent"| React
+  React -->|"Email/password registration JSON"| Register
+  Register -->|"Validated new account"| Hash
+  Hash -->|"Password hash, profile, consent records"| UserStore
+  UserStore -->|"New unverified account ID"| Verification
+  Verification -->|"Hashed challenge and expiry"| TokenStore
+  Verification -->|"Verification URL containing raw one-time token"| Resend
+  Resend -->|"Verification email"| Parent
+  Parent -->|"One-time verification link"| Verify
+  Verify -->|"Consume matching, unexpired token hash"| TokenStore
+  Verify -->|"Set emailVerifiedAt"| UserStore
+  Parent -->|"Email/password login"| React
+  React -->|"Login JSON"| Login
+  Login -->|"Load user and password hash"| UserStore
+  Parent -->|"Choose Google sign-in"| GIS
+  GIS -->|"Signed ID credential"| GoogleCredential
+  GoogleCredential -->|"Credential"| React
+  React -->|"Credential and (new-user only) consent flags"| GoogleVerify
+  GoogleVerify -->|"Validated identity claims"| Lookup
+  Lookup -->|"Find by Google subject"| UserStore
+  Lookup -->|"Account found"| ExistingGoogle
+  Lookup -->|"No account found"| NewGoogle
+  NewGoogle -->|"Verified identity and consent records"| UserStore
+  ExistingGoogle -->|"Authenticated user"| Session
+  NewGoogle -->|"New authenticated user"| Session
+  Login -->|"Verified account"| Session
+  Session -->|"User ID in server-side session"| SessionStore
+  Session -->|"HttpOnly session cookie and safe user profile"| React
+  React -->|"Session cookie on later requests"| Dashboard
+  Dashboard -->|"Authorize current user from stored session"| SessionStore
+```
+
+### Diagram 4 — Level 2: Household Management DFD
+
+```mermaid
+flowchart TD
+  Owner["Authenticated household owner"]
+  CoParent["Invited co-parent"]
+  React["React household and family UI"]
+  API["Express validation and session authorization"]
+  Create["Create household from authenticated owner ID (IMPLEMENTED)"]
+  MemberCRUD["Create, list, update, or remove household family profile (IMPLEMENTED)"]
+  Invite["Generate one-time invitation token; store only SHA-256 hash (IMPLEMENTED)"]
+  Mongo[(MongoDB households, family members, invitations, memberships)]
+  Resend["Resend invitation email"]
+  Accept["Verify session, token, expiry, email match and eligibility (IMPLEMENTED)"]
+  Transaction["Consume invitation and create accepted membership transactionally (IMPLEMENTED)"]
+  Resolve["Resolve household access on protected requests (IMPLEMENTED)"]
+  OwnerActions["Owner-only invite, cancel pending invite, and remove co-parent (IMPLEMENTED)"]
+  Decline["Invitee-decline endpoint (NOT IMPLEMENTED)"]
+
+  Owner -->|"Household details"| React
+  React -->|"POST /api/households with session cookie"| API
+  API --> Create
+  Create -->|"Household with ownerUserId"| Mongo
+  Owner -->|"Family-member profile data"| React
+  React -->|"Family CRUD request; no client-supplied household ID"| API
+  API --> MemberCRUD
+  MemberCRUD -->|"Household-scoped member records"| Mongo
+  Owner -->|"Invitee email address"| React
+  React -->|"Owner-authorized invitation request"| API
+  API --> Invite
+  Invite -->|"Pending invitation metadata and token hash"| Mongo
+  Invite -->|"Invitation link; raw token in URL fragment"| Resend
+  Resend -->|"Invitation email"| CoParent
+  CoParent -->|"Sign in with verified matching email; submit token"| React
+  React -->|"Acceptance request and session cookie"| API
+  API --> Accept
+  Accept -->|"Find pending unexpired invitation by token hash"| Mongo
+  Accept --> Transaction
+  Transaction -->|"Consume invitation; add accepted membership"| Mongo
+  API --> Resolve
+  Resolve -->|"Check owner or accepted membership on each request"| Mongo
+  Resolve -->|"Authorized household/family response"| React
+  Owner -->|"Cancel pending invitation or remove co-parent"| OwnerActions
+  OwnerActions -->|"Update invitation/membership status"| Mongo
+  CoParent -.->|"Decline invitation: no current endpoint (PLANNED)"| Decline
+```
+
+### Diagram 5 — Level 2: Google Integration DFD
+
+```mermaid
+flowchart TD
+  Parent["Authenticated parent"]
+  Browser["React Connected Accounts UI"]
+  API["Express OAuth routes; session and state validation"]
+  State[(MongoDB-backed session: short-lived single-use OAuth state)]
+  Google["Google consent and OAuth authorization server"]
+  GmailAPI["Gmail API"]
+  CalendarAPI["Google Calendar API"]
+  Encrypt["Validate scopes and encrypt tokens with AES-256-GCM"]
+  Store[(MongoDB GmailConnection and CalendarConnection records)]
+  Select["Parent selects calendars; persist selected IDs"]
+  Read["Fetch only selected calendar events or permitted Gmail metadata"]
+  WriteConsent["Explicit incremental calendar.events consent"]
+  WriteCheck["Check selected calendar, stored write grant, and Google editor role"]
+
+  Parent -->|"Start Gmail or Calendar connection"| Browser
+  Browser -->|"Navigate to authorized API endpoint with session cookie"| API
+  API -->|"Save OAuth state in initiating session"| State
+  API -->|"Redirect to provider with scoped consent request"| Google
+  Parent -->|"Review and grant or deny scopes"| Google
+  Google -->|"Authorization code and state to callback"| API
+  API -->|"Validate and consume state; exchange code for tokens"| Google
+  Google -->|"Access token, optional refresh token, granted scopes"| API
+  API -->|"Account identity and scope validation"| Encrypt
+  Encrypt -->|"Encrypted, user-owned credentials and connection status"| Store
+  Parent -->|"Choose available Google calendars"| Browser
+  Browser -->|"Save calendar selection"| Select
+  Select -->|"Selected calendar IDs"| Store
+  Browser -->|"Request sender/label metadata or selected events"| API
+  API --> Read
+  Read -->|"Decrypt credentials only inside backend process"| Store
+  Read -->|"Gmail metadata/labels with gmail.readonly"| GmailAPI
+  GmailAPI -->|"Mailbox profile, bounded sender metadata, labels"| Read
+  Read -->|"Read selected calendars/events with granted read scopes"| CalendarAPI
+  CalendarAPI -->|"Calendar list and limited event fields"| Read
+  Read -->|"Safe result data; never OAuth tokens"| Browser
+  Parent -->|"Explicit request to create/update/delete calendar event"| Browser
+  Browser -->|"Start incremental write authorization"| API
+  API --> WriteConsent
+  WriteConsent -->|"Request calendar.events"| Google
+  Google -->|"Granted write scope through validated callback"| Encrypt
+  Browser -->|"Explicit event mutation after consent"| API
+  API --> WriteCheck
+  WriteCheck -->|"Verify selected calendar, scope and accessRole"| Store
+  WriteCheck -->|"Authorized event write"| CalendarAPI
+  CalendarAPI -->|"Safe event result"| Browser
+```
+
+### Diagram 6 — Level 2: Documents and AI Analysis DFD
+
+```mermaid
+flowchart TD
+  Parent["Authorized parent"]
+  UI["Document upload and review UI (PLANNED)"]
+  Upload["Validate file, household access, type and size (PLANNED)"]
+  Storage["Secure document storage (PLANNED; technology TBD)"]
+  Metadata[(Document metadata store (PLANNED; design TBD))]
+  Extract["Extract text from supported document (PLANNED)"]
+  AI["AI analysis service (PLANNED; provider/model TBD)"]
+  Review["Return candidate analysis for parent review (PLANNED)"]
+  Household["Authorized household members"]
+  Insights["Family Insights, reminders, or tasks integration (PLANNED)"]
+
+  Parent -.->|"Upload school notice, flyer, or family form"| UI
+  UI -.->|"Document bytes and request metadata"| Upload
+  Upload -.->|"Validated file and authorization result"| Storage
+  Upload -.->|"Household owner, uploader, type and timestamps"| Metadata
+  Storage -.->|"Stored document reference"| Extract
+  Extract -.->|"Extracted text and source reference"| AI
+  AI -.->|"Candidate dates, deadlines, activities and reminders"| Review
+  Review -.->|"Analysis result and source context"| Parent
+  Parent -.->|"Explicitly approved, household-shareable result"| Household
+  Review -.->|"Future approved integrations; not automatic today"| Insights
+```
+
+### Diagram 7 — Level 2: Family Insights and Notifications DFD
+
+```mermaid
+flowchart LR
+  Parent["Parent"]
+  Browser["React dashboard and Family Insights"]
+  DashboardAPI["GET /api/dashboard/me: MongoDB-only user/household/setup aggregation (IMPLEMENTED)"]
+  FamilyAPI["Family-member API: current household profiles (IMPLEMENTED)"]
+  CalendarAPIBackend["Calendar API: selected events via user connection (IMPLEMENTED)"]
+  Mongo[(MongoDB account, household, family, connection, and summary-preference data)]
+  GoogleCalendar["Google Calendar API"]
+  Insights["Client-side Family Insights: next-seven-day calendar view and setup suggestions (PARTIALLY IMPLEMENTED)"]
+  TaskData["Shared task records (PLANNED)"]
+  DocumentAnalysis["Reviewed document analysis (PLANNED)"]
+  Preferences["Saved daily/weekly preferences and next-time preview (IMPLEMENTED)"]
+  Scheduler["Scheduled summary/reminder job (PLANNED; no active scheduler)"]
+  Summary["Summary composition or AI generation (PLANNED)"]
+  Resend["Resend email provider"]
+  Notice["Persistent in-app notification center (PLANNED)"]
+
+  Parent -->|"Open dashboard"| Browser
+  Browser -->|"Credentialed dashboard request"| DashboardAPI
+  DashboardAPI -->|"Read user, household access, counts, statuses, preferences, setup"| Mongo
+  Mongo -->|"User-scoped dashboard fields"| DashboardAPI
+  DashboardAPI -->|"Dashboard JSON and actionable setup steps"| Browser
+  Browser -->|"Load family profiles"| FamilyAPI
+  FamilyAPI -->|"Resolve session household and read member records"| Mongo
+  Mongo -->|"Authorized household family profiles"| FamilyAPI
+  FamilyAPI -->|"Family-member JSON"| Browser
+  Browser -->|"Load selected Calendar connections/events"| CalendarAPIBackend
+  CalendarAPIBackend -->|"Read user's connection, selection and encrypted credentials"| Mongo
+  CalendarAPIBackend -->|"Authorized read from selected calendars"| GoogleCalendar
+  GoogleCalendar -->|"Limited selected event data"| CalendarAPIBackend
+  CalendarAPIBackend -->|"Event pages"| Browser
+  Browser -->|"Household summary, family count, next-seven-day events, setup suggestions"| Insights
+  Insights -->|"Rendered Family Insights view"| Browser
+  Preferences -->|"Saved user delivery preferences"| Mongo
+  Mongo -.->|"Eligible household, event, task and document inputs (future)"| Scheduler
+  TaskData -.->|"Task status and due dates (PLANNED)"| Scheduler
+  DocumentAnalysis -.->|"Parent-reviewed dates and deadlines (PLANNED)"| Scheduler
+  Preferences -.->|"Schedule settings (PLANNED job input)"| Scheduler
+  Scheduler -.->|"Prepare eligible family digest/reminders (PLANNED)"| Summary
+  Summary -.->|"Parent-approved message content (PLANNED)"| Resend
+  Resend -.->|"Future summary email delivery (PLANNED)"| Parent
+  Summary -.->|"Future in-app notice (PLANNED)"| Notice
+  Notice -.->|"Future notification view"| Browser
+  Resend -->|"Current verification, password-reset, and invitation mail (IMPLEMENTED)"| Parent
+```
+
+## Existing developer and API reference
 
 ## Starter installation guide
 
@@ -13,8 +453,8 @@ This repository contains the Node.js + TypeScript backend for ParentSOS, includi
 ### Install
 
 ```powershell
-git clone git@github.com:WIMTACHD202/ParentSOS.git
-cd ParentSOS
+git clone https://github.com/ibrahimkhalif5/PSOS.git
+cd PSOS
 npm install
 npm ci --prefix client
 ```
@@ -362,7 +802,7 @@ Example create response:
 
 The owner status endpoint returns `{ "data": { "invitations": [ ... ], "coParent": null } }`. Invitation items contain the same safe metadata as above, with optional `acceptedAt`; a past membership is represented by `coParent` with status `removed`. The co-parent status is `accepted` or `removed` and contains the account's ID, email, first/last name, `acceptedAt`, and `removedAt`. Invitation lifecycle statuses are `pending`, `accepted`, `cancelled`, `expired`, and `closed`. The token and token hash are never included. Other server failures return operation-specific `500` codes: `HOUSEHOLD_INVITATION_FAILED`, `HOUSEHOLD_INVITATIONS_LOOKUP_FAILED`, `HOUSEHOLD_INVITATION_ACCEPTANCE_FAILED`, `HOUSEHOLD_INVITATION_CANCELLATION_FAILED`, or `COPARENT_REMOVAL_FAILED`.
 
-Set `FRONTEND_INVITATION_URL` in the private `.env` to the frontend acceptance page, for example `http://localhost:3000/accept-invitation` locally; production requires HTTPS. Resend uses the existing `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The invitation link carries its one-time token in the URL fragment (`#token=...`), not the query string, so browsers do not send it to the frontend server in the HTTP request. The frontend should read and clear the fragment, then submit the token in the JSON body to the accept endpoint. No frontend page is implemented here.
+Set `FRONTEND_INVITATION_URL` in the private `.env` to the frontend acceptance page, for example `http://localhost:3000/accept-invitation` locally; production requires HTTPS. Resend uses the existing `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The invitation link carries its one-time token in the URL fragment (`#token=...`), not the query string, so browsers do not send it to the frontend server in the HTTP request. The React `/accept-invitation` page reads and clears the fragment, then submits the token in the JSON body to the accept endpoint. The invitee must be signed in to a verified account with the invited email address.
 
 ### Two-account Postman verification
 
@@ -961,7 +1401,7 @@ For KAN-71 deletion, use the same authenticated session, selected writable conne
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the TypeScript development server with watch mode |
-| `npm run build` | Compile TypeScript into `dist/` |
+| `npm run build` | Build the React frontend in `client/dist/` and compile the API into `dist/` |
 | `npm start` | Run the compiled server |
 | `npm run typecheck` | Check TypeScript without emitting files |
 | `npm test` | Run the Vitest test suite |
