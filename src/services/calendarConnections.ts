@@ -15,6 +15,11 @@ import {
   decryptGoogleOAuthToken,
   encryptGoogleOAuthToken
 } from './gmailTokenEncryption.js';
+import {
+  GoogleOAuthClientRejectedError,
+  GoogleOAuthReconnectRequiredError,
+  setGoogleOAuthClientCredentials
+} from './googleOAuthCredentials.js';
 import type {
   CalendarEventCreateInput,
   CalendarEventUpdateInput
@@ -80,6 +85,7 @@ export interface CalendarWrittenEvent {
 export type CalendarEventWriteResult<T> =
   | { status: 'not-found' }
   | { status: 'reconnect-required' }
+  | { status: 'rate-limited' }
   | { status: 'write-authorization-required' }
   | { status: 'calendar-not-selected' }
   | { status: 'calendar-not-available' }
@@ -140,11 +146,26 @@ export async function saveCalendarAuthorization(
   }
 
   const configuration = getCalendarOAuthConfiguration();
+  const filter = {
+    user: new Types.ObjectId(userId),
+    email,
+    ...(options.expectedConnectionId
+      ? { _id: new Types.ObjectId(options.expectedConnectionId) }
+      : {})
+  };
+  const existingWithoutNewRefreshToken = tokens.refresh_token
+    ? null
+    : await CalendarConnectionModel.findOne(filter).select(
+        '+encryptedRefreshToken'
+      );
+  const canRefresh =
+    Boolean(tokens.refresh_token) ||
+    Boolean(existingWithoutNewRefreshToken?.encryptedRefreshToken);
   const set: {
     encryptedAccessToken: string;
     accessTokenExpiresAt: Date | null;
     grantedScopes: string[];
-    status: 'connected';
+    status: CalendarConnectionStatus;
     encryptedRefreshToken?: string;
   } = {
     encryptedAccessToken: encryptGoogleOAuthToken(
@@ -157,7 +178,7 @@ export async function saveCalendarAuthorization(
     grantedScopes: (tokens.scope ?? '')
       .split(/\s+/)
       .filter(Boolean),
-    status: 'connected'
+    status: canRefresh ? 'connected' : 'reconnect_required'
   };
   if (tokens.refresh_token) {
     set.encryptedRefreshToken = encryptGoogleOAuthToken(
@@ -166,13 +187,6 @@ export async function saveCalendarAuthorization(
     );
   }
 
-  const filter = {
-    user: new Types.ObjectId(userId),
-    email,
-    ...(options.expectedConnectionId
-      ? { _id: new Types.ObjectId(options.expectedConnectionId) }
-      : {})
-  };
   const connection = await CalendarConnectionModel.findOneAndUpdate(
     filter,
     {
@@ -257,29 +271,88 @@ async function findOwnedConnection(
   }).select('+encryptedAccessToken +encryptedRefreshToken');
 }
 
-function createCalendarClient(connection: CalendarConnection): {
+async function createCalendarClient(
+  userId: string,
+  connection: HydratedDocument<CalendarConnection>
+): Promise<{
   oauthClient: OAuth2Client;
   calendar: ReturnType<typeof google.calendar>;
-} {
+}> {
   const configuration = getCalendarOAuthConfiguration();
   const oauthClient = new google.auth.OAuth2(
     configuration.clientId,
     configuration.clientSecret,
     configuration.callbackUrl
   );
-  oauthClient.setCredentials({
+  const credentialsFrom = (source: CalendarConnection) => ({
     access_token: decryptGoogleOAuthToken(
-      connection.encryptedAccessToken,
+      source.encryptedAccessToken,
       configuration.tokenEncryptionKey
     ),
-    refresh_token: connection.encryptedRefreshToken
+    refresh_token: source.encryptedRefreshToken
       ? decryptGoogleOAuthToken(
-          connection.encryptedRefreshToken,
+          source.encryptedRefreshToken,
           configuration.tokenEncryptionKey
         )
       : undefined,
-    expiry_date: connection.accessTokenExpiresAt?.getTime()
+    expiry_date: source.accessTokenExpiresAt?.getTime()
   });
+  const connectionId = connection._id.toString();
+
+  try {
+    await setGoogleOAuthClientCredentials(
+      `calendar:${connectionId}`,
+      oauthClient,
+      credentialsFrom(connection),
+      async () => {
+        const latest = await findOwnedConnection(userId, connectionId);
+        if (!latest) throw new Error('Calendar connection no longer exists.');
+        if (latest.status === 'reconnect_required') {
+          throw new GoogleOAuthReconnectRequiredError('invalid_grant');
+        }
+        return credentialsFrom(latest);
+      },
+      async (credentials) => {
+        if (!credentials.access_token) {
+          throw new Error('Google did not return a refreshed access token.');
+        }
+        const set: {
+          encryptedAccessToken: string;
+          accessTokenExpiresAt: Date | null;
+          encryptedRefreshToken?: string;
+        } = {
+          encryptedAccessToken: encryptGoogleOAuthToken(
+            credentials.access_token,
+            configuration.tokenEncryptionKey
+          ),
+          accessTokenExpiresAt: credentials.expiry_date
+            ? new Date(credentials.expiry_date)
+            : null
+        };
+        if (credentials.refresh_token) {
+          set.encryptedRefreshToken = encryptGoogleOAuthToken(
+            credentials.refresh_token,
+            configuration.tokenEncryptionKey
+          );
+        }
+        const result = await CalendarConnectionModel.updateOne(
+          { _id: connection._id, user: connection.user },
+          { $set: set }
+        );
+        if (result.matchedCount === 0) {
+          throw new Error('Calendar connection no longer exists.');
+        }
+      }
+    );
+  } catch (error) {
+    if (error instanceof GoogleOAuthClientRejectedError) {
+      throw new CalendarOAuthConfigurationError(
+        'Google rejected the configured OAuth client credentials.'
+      );
+    }
+    throw error;
+  }
+
   return {
     oauthClient,
     calendar: google.calendar({ version: 'v3', auth: oauthClient })
@@ -294,9 +367,48 @@ function isAuthorizationFailure(error: unknown): boolean {
   };
   return (
     value.response?.status === 401 ||
-    value.response?.status === 403 ||
     value.code === 'invalid_grant' ||
-    value.response?.data?.error === 'invalid_grant'
+    value.response?.data?.error === 'invalid_grant' ||
+    error instanceof GoogleOAuthReconnectRequiredError
+  );
+}
+
+const calendarRateLimitReasons = [
+  'rateLimitExceeded',
+  'userRateLimitExceeded',
+  'quotaExceeded',
+  'dailyLimitExceeded'
+];
+
+function isCalendarRateLimitFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as {
+    response?: {
+      status?: unknown;
+      data?: {
+        error?: {
+          errors?: Array<{ reason?: unknown }>;
+        };
+        errors?: Array<{ reason?: unknown }>;
+      };
+    };
+    code?: unknown;
+  };
+  const reasons = [
+    ...(value.response?.data?.errors ?? []),
+    ...(value.response?.data?.error?.errors ?? [])
+  ]
+    .map((item) => item.reason)
+    .filter((reason): reason is string => typeof reason === 'string');
+  if (
+    typeof value.code === 'string' &&
+    calendarRateLimitReasons.includes(value.code)
+  ) {
+    reasons.push(value.code);
+  }
+  return (
+    value.response?.status === 429 ||
+    reasons.some((reason) => calendarRateLimitReasons.includes(reason))
   );
 }
 
@@ -312,6 +424,7 @@ async function markReconnectRequired(
 export type CalendarReadResult<T> =
   | { status: 'not-found' }
   | { status: 'reconnect-required' }
+  | { status: 'rate-limited' }
   | { status: 'calendar-not-available' }
   | { status: 'calendar-not-selected' }
   | { status: 'ok'; value: T };
@@ -341,9 +454,9 @@ function mapCalendarList(
 }
 
 async function fetchAvailableCalendars(
-  connection: CalendarConnection
+  connection: HydratedDocument<CalendarConnection>
 ): Promise<AvailableCalendar[]> {
-  const { calendar } = createCalendarClient(connection);
+  const { calendar } = await createCalendarClient(connection.user.toString(), connection);
   const items: Parameters<typeof mapCalendarList>[0] = [];
   let pageToken: string | undefined;
 
@@ -374,6 +487,7 @@ export async function getAvailableCalendars(
   try {
     return { status: 'ok', value: await fetchAvailableCalendars(connection) };
   } catch (error) {
+    if (isCalendarRateLimitFailure(error)) return { status: 'rate-limited' };
     if (isAuthorizationFailure(error)) {
       await markReconnectRequired(connection);
       return { status: 'reconnect-required' };
@@ -421,6 +535,7 @@ export async function updateSelectedCalendarIds(
         return { status: 'calendar-not-available' };
       }
     } catch (error) {
+      if (isCalendarRateLimitFailure(error)) return { status: 'rate-limited' };
       if (isAuthorizationFailure(error)) {
         await markReconnectRequired(connection);
         return { status: 'reconnect-required' };
@@ -457,7 +572,7 @@ export async function getUpcomingCalendarEvents(
     : 10;
   const maxResults = Math.min(Math.max(requestedMaxResults, 1), 100);
   try {
-    const { calendar } = createCalendarClient(connection);
+    const { calendar } = await createCalendarClient(userId, connection);
     const response = await calendar.events.list({
       calendarId,
       maxResults,
@@ -500,6 +615,7 @@ export async function getUpcomingCalendarEvents(
       }
     };
   } catch (error) {
+    if (isCalendarRateLimitFailure(error)) return { status: 'rate-limited' };
     if (isAuthorizationFailure(error)) {
       await markReconnectRequired(connection);
       return { status: 'reconnect-required' };
@@ -527,7 +643,8 @@ function isAuthenticationFailure(error: unknown): boolean {
   return (
     value.response?.status === 401 ||
     value.code === 'invalid_grant' ||
-    value.response?.data?.error === 'invalid_grant'
+    value.response?.data?.error === 'invalid_grant' ||
+    error instanceof GoogleOAuthReconnectRequiredError
   );
 }
 
@@ -585,6 +702,7 @@ type WritableCalendarResult =
       status:
         | 'not-found'
         | 'reconnect-required'
+        | 'rate-limited'
         | 'write-authorization-required'
         | 'calendar-not-selected'
         | 'calendar-not-available'
@@ -615,7 +733,7 @@ async function getWritableCalendar(
   }
 
   try {
-    const { calendar } = createCalendarClient(connection);
+    const { calendar } = await createCalendarClient(userId, connection);
     const result = await calendar.calendarList.get({
       calendarId,
       fields: 'id,accessRole'
@@ -625,6 +743,7 @@ async function getWritableCalendar(
     }
     return { status: 'ok', calendar, connection };
   } catch (error) {
+    if (isCalendarRateLimitFailure(error)) return { status: 'rate-limited' };
     if (isAuthenticationFailure(error)) {
       await markReconnectRequired(connection);
       return { status: 'reconnect-required' };
@@ -645,6 +764,7 @@ async function mapWriteFailure(
   connection: HydratedDocument<CalendarConnection>,
   operation: 'create' | 'update' | 'delete'
 ): Promise<CalendarEventWriteResult<never>> {
+  if (isCalendarRateLimitFailure(error)) return { status: 'rate-limited' };
   if (isAuthenticationFailure(error)) {
     await markReconnectRequired(connection);
     return { status: 'reconnect-required' };
@@ -734,6 +854,9 @@ export async function updateCalendarEvent(
         return { status: 'invalid-event-time' };
       }
     } catch (error) {
+      if (isCalendarRateLimitFailure(error)) {
+        return { status: 'rate-limited' };
+      }
       if (isAuthenticationFailure(error)) {
         await markReconnectRequired(connection);
         return { status: 'reconnect-required' };
@@ -788,6 +911,9 @@ export async function updateCalendarEvent(
       ? { status: 'ok', value: event }
       : { status: 'provider-failed' };
   } catch (error) {
+    if (isCalendarRateLimitFailure(error)) {
+      return { status: 'rate-limited' };
+    }
     if (isAuthenticationFailure(error)) {
       await markReconnectRequired(connection);
       return { status: 'reconnect-required' };

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
-import { encryptGmailToken } from './gmailTokenEncryption.js';
+import {
+  decryptGmailToken,
+  encryptGmailToken
+} from './gmailTokenEncryption.js';
 
 const {
   findOneAndUpdateMock,
@@ -12,7 +15,8 @@ const {
   messagesListMock,
   messagesGetMock,
   revokeTokenMock,
-  setCredentialsMock
+  setCredentialsMock,
+  refreshAccessTokenMock
 } = vi.hoisted(() => ({
   findOneAndUpdateMock: vi.fn(),
   findMock: vi.fn(),
@@ -23,7 +27,8 @@ const {
   messagesListMock: vi.fn(),
   messagesGetMock: vi.fn(),
   revokeTokenMock: vi.fn(),
-  setCredentialsMock: vi.fn()
+  setCredentialsMock: vi.fn(),
+  refreshAccessTokenMock: vi.fn()
 }));
 
 vi.mock('../config/env.js', () => ({
@@ -52,6 +57,7 @@ vi.mock('googleapis', () => ({
     auth: {
       OAuth2: class {
         setCredentials = setCredentialsMock;
+        refreshAccessToken = refreshAccessTokenMock;
         revokeToken = revokeTokenMock;
       }
     },
@@ -87,7 +93,7 @@ function storedConnection(overrides: Record<string, unknown> = {}) {
     email: 'parent@example.com',
     encryptedAccessToken: 'v1.invalid',
     encryptedRefreshToken: 'v1.invalid',
-    accessTokenExpiresAt: new Date(),
+    accessTokenExpiresAt: new Date(Date.now() + 60 * 60 * 1_000),
     status: 'connected',
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -111,12 +117,27 @@ function validConnection(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  findOneMock.mockReturnValue({
+    select: vi.fn().mockResolvedValue(null)
+  });
   revokeTokenMock.mockResolvedValue({});
+  refreshAccessTokenMock.mockResolvedValue({
+    credentials: {
+      access_token: 'refreshed-gmail-access',
+      refresh_token: 'refresh-token',
+      expiry_date: Date.now() + 60 * 60 * 1_000
+    }
+  });
   messagesListMock.mockResolvedValue({ data: { messages: [] } });
 });
 
 describe('Gmail connection storage and access', () => {
   it('encrypts callback credentials and preserves an existing refresh token when omitted', async () => {
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue({
+        encryptedRefreshToken: 'v1.existing-refresh'
+      })
+    });
     findOneAndUpdateMock.mockResolvedValue({
       _id: new Types.ObjectId(connectionId),
       email: 'parent@example.com',
@@ -135,6 +156,23 @@ describe('Gmail connection storage and access', () => {
     expect(update.$set).not.toHaveProperty('encryptedRefreshToken');
     expect(summary.email).toBe('parent@example.com');
     expect(summary).not.toHaveProperty('encryptedAccessToken');
+  });
+
+  it('does not mark a new Gmail connection connected without a refresh token', async () => {
+    findOneAndUpdateMock.mockResolvedValue({
+      _id: new Types.ObjectId(connectionId),
+      email: 'parent@example.com',
+      status: 'reconnect_required',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    await saveGmailAuthorization(ownerId, 'parent@example.com', {
+      access_token: 'gmail-access-without-refresh'
+    });
+
+    const [, update] = findOneAndUpdateMock.mock.calls[0];
+    expect(update.$set.status).toBe('reconnect_required');
   });
 
   it('retries a same-owner duplicate-key race without changing global uniqueness', async () => {
@@ -244,6 +282,86 @@ describe('Gmail connection storage and access', () => {
         { id: 'INBOX', name: 'Inbox', type: 'system', messagesTotal: 4 }
       ]
     });
+  });
+
+  it('refreshes expired Gmail credentials and persists the new tokens encrypted', async () => {
+    const connection = validConnection({
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    updateOneMock.mockResolvedValue({ matchedCount: 1 });
+    labelsListMock.mockResolvedValue({ data: { labels: [] } });
+
+    await expect(getGmailLabels(ownerId, connectionId)).resolves.toEqual({
+      status: 'ok',
+      labels: []
+    });
+
+    expect(refreshAccessTokenMock).toHaveBeenCalledOnce();
+    expect(updateOneMock).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(connectionId),
+        user: new Types.ObjectId(ownerId)
+      },
+      {
+        $set: expect.objectContaining({
+          encryptedAccessToken: expect.any(String),
+          encryptedRefreshToken: expect.any(String),
+          accessTokenExpiresAt: expect.any(Date)
+        })
+      }
+    );
+    const persisted = updateOneMock.mock.calls[0][1].$set;
+    expect(
+      decryptGmailToken(persisted.encryptedAccessToken, Buffer.alloc(32, 7))
+    ).toBe('refreshed-gmail-access');
+    expect(persisted.accessTokenExpiresAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('marks an expired Gmail connection reconnect-required when its refresh token is missing', async () => {
+    const connection = validConnection({
+      encryptedRefreshToken: undefined,
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    updateOneMock.mockResolvedValue({ matchedCount: 1 });
+
+    await expect(getGmailLabels(ownerId, connectionId)).resolves.toEqual({
+      status: 'reconnect-required'
+    });
+    expect(refreshAccessTokenMock).not.toHaveBeenCalled();
+    expect(updateOneMock).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(connectionId),
+        user: new Types.ObjectId(ownerId)
+      },
+      { $set: { status: 'reconnect_required' } }
+    );
+  });
+
+  it('treats invalid_client during Gmail refresh as configuration failure', async () => {
+    const connection = validConnection({
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    refreshAccessTokenMock.mockRejectedValue({
+      response: {
+        status: 401,
+        data: { error: 'invalid_client' }
+      }
+    });
+
+    await expect(getGmailLabels(ownerId, connectionId)).rejects.toThrow(
+      'Google rejected the configured OAuth client credentials.'
+    );
+    expect(updateOneMock).not.toHaveBeenCalled();
+    expect(labelsListMock).not.toHaveBeenCalled();
   });
 
   it('marks a connection for reconnection after provider authorization is rejected', async () => {

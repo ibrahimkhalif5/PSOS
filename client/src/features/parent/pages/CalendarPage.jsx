@@ -35,6 +35,7 @@ function errorMessage(error) {
   if (error.status === 401) return 'Your session has expired. Sign in again to load calendar events.'
   if (error.status === 404) return 'A selected calendar or connection is no longer available. Review Connected Accounts.'
   if (error.status === 409) return 'A Calendar connection needs to be reconnected before its events can be loaded.'
+  if (error.status === 429) return 'Google Calendar is temporarily rate-limiting requests. Try again shortly.'
   if (error.status === 502) return 'Google Calendar could not be reached. Try again shortly.'
   if (error.status === 503) return 'Google Calendar is unavailable right now. Please try again later.'
   return 'Calendar events could not load. Check your connection and try again.'
@@ -379,6 +380,18 @@ export default function CalendarPage() {
           return { calendarOptions: selectedOptions, pages: calendarEvents.flat() }
         }))
         if (!active) return
+        const reconnectConnectionIds = new Set(results.flatMap((result, index) =>
+          result.status === 'rejected' && result.reason?.status === 409
+            ? [connected[index]?.id].filter(Boolean)
+            : [],
+        ))
+        if (reconnectConnectionIds.size) {
+          setConnections((current) => current.map((connection) =>
+            reconnectConnectionIds.has(connection.id)
+              ? { ...connection, status: 'reconnect_required', canWriteEvents: false }
+              : connection,
+          ))
+        }
         const fulfilled = results.filter((result) => result.status === 'fulfilled').map((result) => result.value)
         const pages = fulfilled.flatMap((result) => result.pages)
         setCalendarOptions(fulfilled.flatMap((result) => result.calendarOptions))

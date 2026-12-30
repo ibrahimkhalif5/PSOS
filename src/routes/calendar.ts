@@ -87,6 +87,15 @@ function sendReconnectRequired(res: Response) {
   });
 }
 
+function sendCalendarRateLimited(res: Response) {
+  return res.status(429).json({
+    error: {
+      code: 'CALENDAR_RATE_LIMITED',
+      message: 'Google Calendar is temporarily rate-limiting requests. Try again shortly.'
+    }
+  });
+}
+
 function isValidCalendarEventId(eventId: unknown): eventId is string {
   return (
     typeof eventId === 'string' &&
@@ -101,6 +110,7 @@ function sendCalendarEventWriteFailure(
   status:
     | 'not-found'
     | 'reconnect-required'
+    | 'rate-limited'
     | 'write-authorization-required'
     | 'calendar-not-selected'
     | 'calendar-not-available'
@@ -113,6 +123,7 @@ function sendCalendarEventWriteFailure(
 ) {
   if (status === 'not-found') return sendConnectionNotFound(res);
   if (status === 'reconnect-required') return sendReconnectRequired(res);
+  if (status === 'rate-limited') return sendCalendarRateLimited(res);
   if (status === 'write-authorization-required') {
     return res.status(403).json({
       error: {
@@ -703,6 +714,7 @@ calendarRouter.get(
       if (result.status === 'reconnect-required') {
         return sendReconnectRequired(res);
       }
+      if (result.status === 'rate-limited') return sendCalendarRateLimited(res);
       if (result.status !== 'ok') {
         return res.status(500).json({
           error: {
@@ -790,6 +802,7 @@ calendarRouter.put(
       if (result.status === 'reconnect-required') {
         return sendReconnectRequired(res);
       }
+      if (result.status === 'rate-limited') return sendCalendarRateLimited(res);
       if (result.status === 'calendar-not-available') {
         return res.status(400).json({
           error: {
@@ -853,6 +866,7 @@ calendarRouter.get(
       if (result.status === 'reconnect-required') {
         return sendReconnectRequired(res);
       }
+      if (result.status === 'rate-limited') return sendCalendarRateLimited(res);
       if (
         result.status === 'calendar-not-selected' ||
         result.status === 'calendar-not-available'

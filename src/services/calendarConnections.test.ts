@@ -16,6 +16,7 @@ const {
   eventsPatchMock,
   eventsDeleteMock,
   setCredentialsMock,
+  refreshAccessTokenMock,
   gmailDeleteMock
 } = vi.hoisted(() => ({
   findOneAndUpdateMock: vi.fn(),
@@ -31,6 +32,7 @@ const {
   eventsPatchMock: vi.fn(),
   eventsDeleteMock: vi.fn(),
   setCredentialsMock: vi.fn(),
+  refreshAccessTokenMock: vi.fn(),
   gmailDeleteMock: vi.fn()
 }));
 
@@ -63,6 +65,7 @@ vi.mock('googleapis', () => ({
     auth: {
       OAuth2: class {
         setCredentials = setCredentialsMock;
+        refreshAccessToken = refreshAccessTokenMock;
       }
     },
     calendar: () => ({
@@ -108,7 +111,7 @@ function storedConnection(overrides: Record<string, unknown> = {}) {
     email: 'parent@example.com',
     encryptedAccessToken: encryptGoogleOAuthToken('calendar-access', key),
     encryptedRefreshToken: encryptGoogleOAuthToken('calendar-refresh', key),
-    accessTokenExpiresAt: new Date(),
+    accessTokenExpiresAt: new Date(Date.now() + 60 * 60 * 1_000),
     grantedScopes: [calendarEventsWriteScope],
     selectedCalendarIds: ['primary'],
     status: 'connected',
@@ -137,6 +140,16 @@ function availableCalendars() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  findOneMock.mockReturnValue({
+    select: vi.fn().mockResolvedValue(null)
+  });
+  refreshAccessTokenMock.mockResolvedValue({
+    credentials: {
+      access_token: 'refreshed-calendar-access',
+      refresh_token: 'calendar-refresh',
+      expiry_date: Date.now() + 60 * 60 * 1_000
+    }
+  });
   calendarListMock.mockResolvedValue(availableCalendars());
   calendarListGetMock.mockResolvedValue({
     data: { id: 'primary', accessRole: 'writer' }
@@ -152,6 +165,11 @@ beforeEach(() => {
 
 describe('Calendar connection storage and access', () => {
   it('encrypts credentials and preserves existing refresh token and selected calendars', async () => {
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue({
+        encryptedRefreshToken: 'v1.existing-refresh'
+      })
+    });
     findOneAndUpdateMock.mockResolvedValue({
       _id: new Types.ObjectId(connectionId),
       email: 'parent@example.com',
@@ -173,6 +191,24 @@ describe('Calendar connection storage and access', () => {
     expect(update.$set).not.toHaveProperty('encryptedRefreshToken');
     expect(update.$set).not.toHaveProperty('selectedCalendarIds');
     expect(update.$setOnInsert.selectedCalendarIds).toEqual([]);
+  });
+
+  it('does not mark a new Calendar connection connected without a refresh token', async () => {
+    findOneAndUpdateMock.mockResolvedValue({
+      _id: new Types.ObjectId(connectionId),
+      email: 'parent@example.com',
+      status: 'reconnect_required',
+      selectedCalendarIds: [],
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    await saveCalendarAuthorization(ownerId, 'parent@example.com', {
+      access_token: 'calendar-access-without-refresh'
+    });
+
+    const [, update] = findOneAndUpdateMock.mock.calls[0];
+    expect(update.$set.status).toBe('reconnect_required');
   });
 
   it('lists only the signed-in user’s Calendar connections with selected IDs', async () => {
@@ -507,6 +543,135 @@ describe('Calendar connection storage and access', () => {
       }
     });
     if (result.status === 'ok') expect(result.value.events).toHaveLength(12);
+  });
+
+  it('refreshes an expired Calendar token, persists it encrypted, then reads events', async () => {
+    const connection = storedConnection({
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    updateOneMock.mockResolvedValue({ matchedCount: 1 });
+    eventsListMock.mockResolvedValue({ data: { items: [{ id: 'after-refresh' }] } });
+
+    const result = await getUpcomingCalendarEvents(
+      ownerId,
+      connectionId,
+      'primary',
+      { maxResults: 10 }
+    );
+
+    expect(refreshAccessTokenMock).toHaveBeenCalledOnce();
+    expect(updateOneMock).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(connectionId),
+        user: new Types.ObjectId(ownerId)
+      },
+      {
+        $set: expect.objectContaining({
+          encryptedAccessToken: expect.any(String),
+          accessTokenExpiresAt: expect.any(Date),
+          encryptedRefreshToken: expect.any(String)
+        })
+      }
+    );
+    const persisted = updateOneMock.mock.calls[0][1].$set;
+    expect(persisted.encryptedAccessToken).not.toContain(
+      'refreshed-calendar-access'
+    );
+    expect(persisted.accessTokenExpiresAt.getTime()).toBeGreaterThan(Date.now());
+    expect(result).toMatchObject({
+      status: 'ok',
+      value: { events: [{ id: 'after-refresh' }] }
+    });
+  });
+
+  it('marks an expired Calendar connection reconnect-required when no refresh token exists', async () => {
+    const connection = storedConnection({
+      encryptedRefreshToken: undefined,
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    updateOneMock.mockResolvedValue({ matchedCount: 1 });
+
+    await expect(
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10
+      })
+    ).resolves.toEqual({ status: 'reconnect-required' });
+    expect(refreshAccessTokenMock).not.toHaveBeenCalled();
+    expect(updateOneMock).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(connectionId),
+        user: new Types.ObjectId(ownerId)
+      },
+      { $set: { status: 'reconnect_required' } }
+    );
+  });
+
+  it('marks a Calendar connection reconnect-required after a Google API 401', async () => {
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(storedConnection())
+    });
+    updateOneMock.mockResolvedValue({ matchedCount: 1 });
+    eventsListMock.mockRejectedValue({ response: { status: 401 } });
+
+    await expect(
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10
+      })
+    ).resolves.toEqual({ status: 'reconnect-required' });
+    expect(updateOneMock).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(connectionId),
+        user: new Types.ObjectId(ownerId)
+      },
+      { $set: { status: 'reconnect_required' } }
+    );
+  });
+
+  it('treats invalid_client during refresh as configuration failure, not a user reconnection', async () => {
+    const connection = storedConnection({
+      accessTokenExpiresAt: new Date(Date.now() - 1_000)
+    });
+    findOneMock.mockReturnValue({
+      select: vi.fn().mockResolvedValue(connection)
+    });
+    refreshAccessTokenMock.mockRejectedValue({
+      response: {
+        status: 401,
+        data: { error: 'invalid_client' }
+      }
+    });
+
+    await expect(
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10
+      })
+    ).rejects.toThrow('Google rejected the configured OAuth client credentials.');
+    expect(updateOneMock).not.toHaveBeenCalled();
+    expect(eventsListMock).not.toHaveBeenCalled();
+  });
+
+  it('reports Calendar quota responses without marking the connection for reconnection', async () => {
+    const select = vi.fn().mockResolvedValue(storedConnection());
+    findOneMock.mockReturnValue({ select });
+    eventsListMock.mockRejectedValue({
+      response: {
+        status: 403,
+        data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } }
+      }
+    });
+
+    await expect(
+      getUpcomingCalendarEvents(ownerId, connectionId, 'primary', {
+        maxResults: 10
+      })
+    ).resolves.toEqual({ status: 'rate-limited' });
+    expect(updateOneMock).not.toHaveBeenCalled();
   });
 
   it('passes continuation tokens through and returns an empty final page', async () => {

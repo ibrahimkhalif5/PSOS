@@ -1,6 +1,6 @@
 import { google } from 'googleapis';
 import type { OAuth2Client } from 'google-auth-library';
-import { Types } from 'mongoose';
+import { Types, type HydratedDocument } from 'mongoose';
 import {
   GmailOAuthConfigurationError,
   getGmailOAuthConfiguration
@@ -8,6 +8,7 @@ import {
 import { logger } from '../lib/logger.js';
 import {
   GmailConnectionModel,
+  type GmailConnection,
   type GmailConnectionStatus
 } from '../models/GmailConnection.js';
 import type {
@@ -15,6 +16,11 @@ import type {
   GmailSenderSearchInput
 } from '../validation/gmailPreferences.js';
 import { decryptGmailToken, encryptGmailToken } from './gmailTokenEncryption.js';
+import {
+  GoogleOAuthClientRejectedError,
+  GoogleOAuthReconnectRequiredError,
+  setGoogleOAuthClientCredentials
+} from './googleOAuthCredentials.js';
 
 export interface GmailConnectionSummary {
   id: string;
@@ -74,17 +80,26 @@ export async function saveGmailAuthorization(
     throw new Error('Gmail authorization result is invalid.');
   }
 
+  const filter = { user: new Types.ObjectId(userId), email };
+  const existingWithoutNewRefreshToken = tokens.refresh_token
+    ? null
+    : await GmailConnectionModel.findOne(filter).select(
+        '+encryptedRefreshToken'
+      );
+  const canRefresh =
+    Boolean(tokens.refresh_token) ||
+    Boolean(existingWithoutNewRefreshToken?.encryptedRefreshToken);
   const set: {
     encryptedAccessToken: string;
     accessTokenExpiresAt: Date | null;
-    status: 'connected';
+    status: GmailConnectionStatus;
     encryptedRefreshToken?: string;
   } = {
     encryptedAccessToken: encryptGmailToken(tokens.access_token),
     accessTokenExpiresAt: tokens.expiry_date
       ? new Date(tokens.expiry_date)
       : null,
-    status: 'connected'
+    status: canRefresh ? 'connected' : 'reconnect_required'
   };
   if (tokens.refresh_token) {
     set.encryptedRefreshToken = encryptGmailToken(tokens.refresh_token);
@@ -98,7 +113,6 @@ export async function saveGmailAuthorization(
     }
   };
 
-  const filter = { user: new Types.ObjectId(userId), email };
   const options = {
     new: true,
     upsert: true,
@@ -165,9 +179,9 @@ function isAuthorizationFailure(error: unknown): boolean {
   };
   return (
     value.response?.status === 401 ||
-    value.response?.status === 403 ||
     value.code === 'invalid_grant' ||
-    value.response?.data?.error === 'invalid_grant'
+    value.response?.data?.error === 'invalid_grant' ||
+    error instanceof GoogleOAuthReconnectRequiredError
   );
 }
 
@@ -292,6 +306,85 @@ function createOAuthClient() {
   );
 }
 
+async function configureGmailOAuthClient(
+  userId: string,
+  connection: HydratedDocument<GmailConnection>,
+  oauthClient: OAuth2Client
+): Promise<void> {
+  const configuration = getGmailOAuthConfiguration();
+  const credentialsFrom = (source: GmailConnection) => ({
+    access_token: decryptGmailToken(
+      source.encryptedAccessToken,
+      configuration.tokenEncryptionKey
+    ),
+    refresh_token: source.encryptedRefreshToken
+      ? decryptGmailToken(
+          source.encryptedRefreshToken,
+          configuration.tokenEncryptionKey
+        )
+      : undefined,
+    expiry_date: source.accessTokenExpiresAt?.getTime()
+  });
+  const connectionId = connection._id.toString();
+
+  try {
+    await setGoogleOAuthClientCredentials(
+      `gmail:${connectionId}`,
+      oauthClient,
+      credentialsFrom(connection),
+      async () => {
+        const latest = await GmailConnectionModel.findOne({
+          _id: new Types.ObjectId(connectionId),
+          user: new Types.ObjectId(userId)
+        }).select('+encryptedAccessToken +encryptedRefreshToken');
+        if (!latest) throw new Error('Gmail connection no longer exists.');
+        if (latest.status === 'reconnect_required') {
+          throw new GoogleOAuthReconnectRequiredError('invalid_grant');
+        }
+        return credentialsFrom(latest);
+      },
+      async (credentials) => {
+        if (!credentials.access_token) {
+          throw new Error('Google did not return a refreshed access token.');
+        }
+        const set: {
+          encryptedAccessToken: string;
+          accessTokenExpiresAt: Date | null;
+          encryptedRefreshToken?: string;
+        } = {
+          encryptedAccessToken: encryptGmailToken(
+            credentials.access_token,
+            configuration.tokenEncryptionKey
+          ),
+          accessTokenExpiresAt: credentials.expiry_date
+            ? new Date(credentials.expiry_date)
+            : null
+        };
+        if (credentials.refresh_token) {
+          set.encryptedRefreshToken = encryptGmailToken(
+            credentials.refresh_token,
+            configuration.tokenEncryptionKey
+          );
+        }
+        const result = await GmailConnectionModel.updateOne(
+          { _id: connection._id, user: connection.user },
+          { $set: set }
+        );
+        if (result.matchedCount === 0) {
+          throw new Error('Gmail connection no longer exists.');
+        }
+      }
+    );
+  } catch (error) {
+    if (error instanceof GoogleOAuthClientRejectedError) {
+      throw new GmailOAuthConfigurationError(
+        'Google rejected the configured OAuth client credentials.'
+      );
+    }
+    throw error;
+  }
+}
+
 export async function getGmailLabels(
   userId: string,
   connectionId: string
@@ -314,13 +407,7 @@ export async function getGmailLabels(
 
   try {
     const oauthClient: OAuth2Client = createOAuthClient();
-    oauthClient.setCredentials({
-      access_token: decryptGmailToken(connection.encryptedAccessToken),
-      refresh_token: connection.encryptedRefreshToken
-        ? decryptGmailToken(connection.encryptedRefreshToken)
-        : undefined,
-      expiry_date: connection.accessTokenExpiresAt?.getTime()
-    });
+    await configureGmailOAuthClient(userId, connection, oauthClient);
     const response = await google
       .gmail({ version: 'v1', auth: oauthClient })
       .users.labels.list({ userId: 'me' });
@@ -410,13 +497,7 @@ export async function getGmailSenders(
 
   try {
     const oauthClient: OAuth2Client = createOAuthClient();
-    oauthClient.setCredentials({
-      access_token: decryptGmailToken(connection.encryptedAccessToken),
-      refresh_token: connection.encryptedRefreshToken
-        ? decryptGmailToken(connection.encryptedRefreshToken)
-        : undefined,
-      expiry_date: connection.accessTokenExpiresAt?.getTime()
-    });
+    await configureGmailOAuthClient(userId, connection, oauthClient);
     const gmail = google.gmail({ version: 'v1', auth: oauthClient });
     const response = await gmail.users.messages.list({
       userId: 'me',
