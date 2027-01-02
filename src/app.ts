@@ -19,6 +19,7 @@ import { familyMembersRouter } from './routes/familyMembers.js';
 import { gmailRouter } from './routes/gmail.js';
 import { householdInvitationsRouter } from './routes/householdInvitations.js';
 import { householdRouter } from './routes/households.js';
+import { sourcesRouter } from './routes/sources.js';
 import { summaryPreferencesRouter } from './routes/summaryPreferences.js';
 import { healthRouter } from './routes/health.js';
 
@@ -42,19 +43,20 @@ app.use(
     credentials: true
   })
 );
-app.use(express.json({ limit: '1mb' }));
+const json = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  if (/^\/api\/sources\/upload\/?$/i.test(req.path)) return next();
+  return json(req, res, next);
+});
 app.use(sessionMiddleware);
 app.use(
   morgan(config.NODE_ENV === 'production' ? 'combined' : 'dev', {
     skip: (req) =>
-      req.path === '/api/integrations/gmail/callback' ||
+      /^\/api\/sources(?:[/?]|$)/i.test(req.originalUrl) ||
+      /^\/api\/integrations\/gmail(?:\/|$)/i.test(req.path) ||
       req.path === '/api/integrations/calendar/callback' ||
-      req.path === '/api/integrations/gmail/authorize' ||
       req.path === '/api/integrations/calendar/authorize' ||
       /^\/api\/integrations\/calendar\/connections\/[^/]+\/authorize-write$/.test(
-        req.path
-      ) ||
-      /^\/api\/integrations\/gmail\/connections\/[^/]+\/senders$/.test(
         req.path
       ) ||
       /^\/api\/integrations\/calendar\/connections\/[^/]+\/events(?:\/[^/]+)?$/.test(
@@ -82,6 +84,7 @@ app.use(authRouter);
 app.use(householdRouter);
 app.use(householdInvitationsRouter);
 app.use(familyMembersRouter);
+app.use('/api/sources', sourcesRouter);
 app.use(gmailRouter);
 app.use(calendarRouter);
 app.use(summaryPreferencesRouter);
@@ -107,7 +110,13 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
-app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use((error: Error, req: Request, res: Response, _next: NextFunction) => {
+  if (/^\/api\/sources(?:\/|$)/i.test(req.path) &&
+      'type' in error && error.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'The JSON request exceeds 1 MB.' }
+    });
+  }
   if (
     error instanceof SyntaxError &&
     'type' in error &&
@@ -121,7 +130,11 @@ app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     });
   }
 
-  logger.error('Unhandled server error', error.message);
+  if (/^\/api\/(?:integrations\/gmail|sources)(?:\/|$)/i.test(req.path)) {
+    logger.error('Unhandled private request error');
+  } else {
+    logger.error('Unhandled server error', error.message);
+  }
   res.status(500).json({
     error: 'Internal server error'
   });

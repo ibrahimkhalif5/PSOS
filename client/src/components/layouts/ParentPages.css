@@ -1,0 +1,160 @@
+/* One look for all parent pages, the same as the dashboard */
+
+/* Red for warnings, disconnect and remove */
+:root {
+  --warning-red: #b53a32;
+  --warning-tint: #fdeceb;
+  --warning-line: #e9b9b5;
+}
+.parent-app-shell .parent-subpage button.account-action.is-danger:not(:disabled) {
+  border-color: var(--warning-line);
+  color: var(--warning-red);
+}
+.parent-app-shell .parent-subpage button.account-action.is-danger:hover:not(:disabled) {
+  border-color: var(--warning-red);
+  background: var(--warning-tint);
+}
+
+/* Coloured background */
+.parent-app-shell .parent-subpage {
+  max-width: none;
+  min-height: calc(100vh - 150px);
+  margin: -20px -24px;
+  padding: 20px 24px;
+  border-radius: 30px;
+  background:
+    radial-gradient(ellipse at 4% 0%, rgba(60, 143, 156, 0.3), transparent 46%),
+    radial-gradient(ellipse at 98% 4%, rgba(254, 202, 116, 0.42), transparent 40%),
+    radial-gradient(ellipse at 96% 96%, rgba(204, 139, 100, 0.24), transparent 44%),
+    radial-gradient(ellipse at 6% 98%, rgba(147, 152, 89, 0.24), transparent 44%);
+}
+
+/* Page title */
+.parent-app-shell .parent-page-heading {
+  margin-bottom: 20px;
+}
+.parent-app-shell .parent-page-heading h1 {
+  font-size: clamp(29px, 3vw, 38px);
+  font-weight: 700;
+  letter-spacing: -0.8px;
+}
+.parent-app-shell .parent-page-heading > div > p:last-child,
+.parent-app-shell .parent-dashboard-page .parent-welcome-row > div > p:last-child {
+  color: #4a5652;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Small text that sits on the coloured background */
+.parent-app-shell .parent-subpage .fam-section-heading p,
+.parent-app-shell .parent-subpage .preferences-actions > span {
+  color: #4a5652;
+}
+
+/* Links that sit on the coloured background */
+.parent-app-shell .parent-subpage .integration-privacy-link button,
+.parent-app-shell .parent-subpage .fam-history summary {
+  color: #1d525a;
+  font-size: 14px;
+}
+
+/* Glass cards */
+.parent-app-shell .parent-subpage .parent-panel,
+.parent-app-shell .parent-subpage .fam-card,
+.parent-app-shell .parent-subpage .fam-hero,
+.parent-app-shell .parent-subpage .settings-hero {
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 24px;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.84),
+    rgba(255, 255, 255, 0.62)
+  );
+  box-shadow:
+    0 16px 38px rgba(36, 74, 80, 0.1),
+    inset 0 1px 0 #fff;
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.parent-app-shell .parent-subpage .parent-panel h2 {
+  color: #343333;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+.parent-app-shell .parent-subpage .parent-panel > h2,
+.parent-app-shell .parent-subpage .parent-panel > header h2,
+.parent-app-shell .parent-subpage .preference-panel h2 {
+  font-size: 19px;
+}
+
+/* Buttons */
+.parent-app-shell
+  .parent-subpage
+  :is(
+    .button,
+    .small-parent-button,
+    .account-action,
+    .fam-button,
+    .settings-button,
+    .family-calendar-today
+  ) {
+  min-height: 44px;
+  padding-inline: 19px;
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.parent-app-shell .parent-subpage .fam-person-actions button {
+  border-radius: 99px;
+}
+.parent-app-shell
+  .parent-subpage
+  .account-action:not(.deletion-action, [aria-pressed='true'], :disabled) {
+  border-color: #c6dcdc;
+  background: rgba(255, 255, 255, 0.82);
+  color: #245f68;
+}
+
+/* Action Centre buttons stay on one line */
+.parent-app-shell .parent-subpage .action-centre-group .account-action {
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+/* Calendar arrows */
+.parent-app-shell .parent-subpage .family-calendar-icon-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+/* Use the full page width */
+.parent-app-shell .parent-subpage .parent-preferences-form,
+.parent-app-shell .parent-subpage .navigation-placeholder-panel {
+  max-width: none;
+}
+
+/* Tablet */
+@media (max-width: 820px) {
+  .parent-app-shell .parent-subpage {
+    margin: -12px -10px;
+    padding: 12px 10px;
+    border-radius: 22px;
+  }
+}
+
+/* Phone */
+@media (max-width: 600px) {
+  .parent-app-shell .parent-subpage .account-action {
+    margin-left: 0;
+  }
+  .parent-app-shell .parent-page-heading h1 {
+    font-size: clamp(27px, 8vw, 34px);
+  }
+  .parent-app-shell .parent-subpage .parent-panel,
+  .parent-app-shell .parent-subpage .fam-card,
+  .parent-app-shell .parent-subpage .fam-hero,
+  .parent-app-shell .parent-subpage .settings-hero {
+    border-radius: 22px;
+  }
+}

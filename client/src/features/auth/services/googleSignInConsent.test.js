@@ -15,6 +15,6 @@ describe('Google sign-in consent', () => {
     expect(getGoogleSignInConsentDescription())
       .toBe('Please confirm your age and agree to our terms to continue.')
     expect(getGoogleSignInConsentDescription('registration'))
-      .toContain('before creating your account')
+      .toContain('we’ll create your account')
   })
 })

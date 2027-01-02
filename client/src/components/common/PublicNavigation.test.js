@@ -10,6 +10,8 @@ describe('public navigation and footer', () => {
     const markup = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Navbar)))
 
     expect(markup).toContain('About Us')
+    expect(markup).toContain('href="/questions"')
+    expect(markup).toContain('href="/login"')
     expect(markup).toContain('href="/register"')
     expect(markup).toContain('Let&#x27;s get started')
   })
@@ -19,8 +21,9 @@ describe('public navigation and footer', () => {
 
     expect(markup).toContain('© 2026 ParentSOS Inc. Made in Canada.')
     expect(markup).toContain('Privacy Policy')
-    expect(markup).toContain('Terms of Service')
+    expect(markup).toContain('Terms of Use')
     expect(markup).toContain('About Us')
+    expect(markup).toContain('href="/questions"')
     expect(markup.toLowerCase()).not.toContain('powered by netlify')
   })
 })

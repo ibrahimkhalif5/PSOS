@@ -6,13 +6,13 @@ export function getOAuthCallbackFailureMessage(provider, error = {}) {
     return `${serviceName} authorization was cancelled. No connection was added.`
   }
   if (error.code === 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED') {
-    return 'Calendar event access was not approved. No events were changed.'
+    return 'You didn’t allow calendar changes, so nothing was changed. You can allow them any time.'
   }
   if (error.code === 'CALENDAR_WRITE_SCOPE_MISSING') {
-    return 'Google Calendar event changes were not enabled. Try again and approve the requested permission.'
+    return 'Calendar changes are not allowed yet. Try again and approve the permission in the Google window.'
   }
   if (error.code === 'CALENDAR_WRITE_ALREADY_AUTHORIZED') {
-    return 'Google Calendar event access is already enabled for this account.'
+    return 'Calendar changes are already allowed for this account.'
   }
   if (error.code === `${prefix}_REDIRECT_URI_MISMATCH`) {
     return `Google rejected the configured ${serviceName} callback URL. Verify that it is registered for this OAuth client.`
@@ -36,27 +36,33 @@ export function getOAuthCallbackFailureMessage(provider, error = {}) {
     return `Google rejected the requested ${serviceName} permissions. Verify the configured OAuth scopes.`
   }
   if (error.code === `${prefix}_PROFILE_LOOKUP_FAILED`) {
-    return `Google authorization completed, but ParentSOS could not verify the ${serviceName} account profile.`
+    return `Google authorization completed, but ParentsOS could not verify the ${serviceName} account profile.`
   }
   if (error.code === `${prefix}_ACCOUNT_ALREADY_LINKED`) {
-    return `This ${serviceName} account is already connected to a different ParentSOS account. Sign in to that ParentSOS account to manage it.`
+    return `This ${serviceName} account is already connected to a different ParentsOS account. Sign in to that ParentsOS account to manage it.`
   }
   if (error.code === `${prefix}_CONNECTION_SAVE_FAILED`) {
-    return `Google authorized ${serviceName}, but ParentSOS could not save the connection. Refresh the page and check its status before retrying.`
+    return `Google authorized ${serviceName}, but ParentsOS could not save the connection. Refresh the page and check its status before retrying.`
   }
   if (error.code === `${prefix}_SESSION_PERSISTENCE_FAILED`) {
-    return 'ParentSOS could not save the secure authorization session. Refresh Connected Accounts and try again.'
+    return 'ParentsOS could not save the secure authorization session. Refresh Connected Accounts and try again.'
   }
   if (error.code === `${prefix}_PROVIDER_UNAVAILABLE`) {
     return `Google ${serviceName} authorization is temporarily unavailable. Try again shortly.`
   }
   if (error.code === 'UNAUTHENTICATED') {
-    return 'Your ParentSOS session has expired. Sign in again, then retry authorization.'
+    return 'Your ParentsOS session has expired. Sign in again, then retry authorization.'
   }
-  if (error.code === 'GMAIL_INTEGRATION_NOT_CONFIGURED' || error.code === 'CALENDAR_INTEGRATION_NOT_CONFIGURED') {
+  if (
+    error.code === 'GMAIL_INTEGRATION_NOT_CONFIGURED' ||
+    error.code === 'CALENDAR_INTEGRATION_NOT_CONFIGURED'
+  ) {
     return `${serviceName} is not available to connect right now. Please try again later.`
   }
-  if (error.code === 'GMAIL_AUTHORIZATION_FAILED' || error.code === 'CALENDAR_AUTHORIZATION_FAILED') {
+  if (
+    error.code === 'GMAIL_AUTHORIZATION_FAILED' ||
+    error.code === 'CALENDAR_AUTHORIZATION_FAILED'
+  ) {
     return `${serviceName} authorization could not be started. Please try again.`
   }
   if (error.code === 'CALENDAR_CONNECTION_NOT_FOUND') {
@@ -80,18 +86,24 @@ export function getOAuthCallbackFailureMessage(provider, error = {}) {
   return `${serviceName} authorization could not be completed. Try again or skip this step.`
 }
 
-export function getOAuthPopupClosedMessage(provider, popupClosed, intent = 'read', timedOut = false) {
+export function getOAuthPopupClosedMessage(
+  provider,
+  popupClosed,
+  intent = 'read',
+  timedOut = false,
+) {
   const serviceName = provider === 'gmail' ? 'Gmail' : 'Google Calendar'
   if (intent === 'write') {
     if (timedOut) {
-      return 'Google Calendar event changes were not enabled. Your current connection is unchanged. Try again when ready.'
+      return 'That took too long, so calendar changes are not allowed yet. Try again when you’re ready.'
     }
     return popupClosed
-      ? 'Google Calendar event changes were not enabled. Your current connection is unchanged.'
+      ? 'The Google window was closed, so calendar changes are not allowed yet. You can try again any time.'
       : 'Finish Google authorization or close the window to cancel.'
   }
-  if (timedOut) return `${serviceName} authorization was not completed. No new connection was added. Try again or skip this step.`
+  if (timedOut)
+    return `${serviceName} authorization was not completed. No new connection was added. Try again or skip this step.`
   return popupClosed
-    ? `${serviceName} authorization was not completed. No new connection was added. Try again or skip this step.`
+    ? `The Google window was closed before ${serviceName} was connected. No new connection was added. You can try again any time.`
     : `Finish ${serviceName} authorization or close the window to cancel.`
 }

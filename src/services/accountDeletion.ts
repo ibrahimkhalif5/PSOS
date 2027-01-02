@@ -1,9 +1,5 @@
 import mongoose, { Types, type ClientSession } from 'mongoose';
 import { CalendarConnectionModel } from '../models/CalendarConnection.js';
-import {
-  AccountDeletionFeedbackModel,
-  type AccountDeletionFeedback
-} from '../models/AccountDeletionFeedback.js';
 import { EmailVerificationTokenModel } from '../models/EmailVerificationToken.js';
 import { FamilyMemberModel } from '../models/FamilyMember.js';
 import { GmailConnectionModel } from '../models/GmailConnection.js';
@@ -11,11 +7,13 @@ import { HouseholdInvitationModel } from '../models/HouseholdInvitation.js';
 import { HouseholdMembershipModel } from '../models/HouseholdMembership.js';
 import { HouseholdModel } from '../models/Household.js';
 import { PasswordResetTokenModel } from '../models/PasswordResetToken.js';
+import { SourceModel } from '../models/Source.js';
 import { SummaryPreferencesModel } from '../models/SummaryPreferences.js';
 import { UserModel, type RegistrationMethod } from '../models/User.js';
 import { accountDeletionRecentAuthenticationWindowMs } from '../types/accountDeletion.js';
 import type { AccountDeletionRequestInput } from '../validation/accountDeletion.js';
 import { verifyPassword } from './passwordHasher.js';
+import { queueHouseholdCleanup } from './storageCleanup.js';
 
 export interface AccountDeletionAccount {
   _id: Types.ObjectId;
@@ -41,9 +39,6 @@ export interface AccountDeletionOperations {
     ownerUserId: Types.ObjectId
   ) => Promise<void>;
   deleteAccountData: (userId: Types.ObjectId) => Promise<boolean>;
-  saveDeletionFeedback: (
-    feedback: AccountDeletionFeedback
-  ) => Promise<void>;
 }
 
 export interface AccountDeletionDependencies {
@@ -99,6 +94,8 @@ export function createMongoOperations(
         .session(session)
         .exec()) !== null,
     deleteOwnedHousehold: async (householdId, ownerUserId) => {
+      await queueHouseholdCleanup(householdId, session);
+      await SourceModel.deleteMany({ householdId }, { session }).exec();
       await FamilyMemberModel.deleteMany({ householdId }, { session }).exec();
       await HouseholdInvitationModel.deleteMany(
         { householdId },
@@ -158,9 +155,6 @@ export function createMongoOperations(
         .deleteMany({ session: userSessionPattern }, { session });
 
       return true;
-    },
-    saveDeletionFeedback: async (feedback) => {
-      await AccountDeletionFeedbackModel.create([feedback], { session });
     }
   };
 }
@@ -273,12 +267,6 @@ export async function requestAccountDeletion(
     if (household) {
       await operations.deleteOwnedHousehold(household._id, userObjectId);
     }
-    await operations.saveDeletionFeedback({
-      scope: input.scope,
-      reason: input.reason,
-      ...(input.explanation ? { explanation: input.explanation } : {}),
-      submittedAt: now
-    });
     return { status: 'deleted' };
   });
 }

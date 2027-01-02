@@ -193,8 +193,12 @@ export function sendOAuthCallbackFailure(
   intent: OAuthCallbackIntent,
   code: string,
   statusCode: number,
+  message: string,
   popupId?: string
 ) {
+  if (!popupId) {
+    return response.status(statusCode).json({ error: { code, message } });
+  }
   return sendOAuthCallbackPage(
     response,
     {

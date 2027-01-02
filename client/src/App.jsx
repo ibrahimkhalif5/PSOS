@@ -1,3 +1,4 @@
+// Starts the app and loads the styles
 import './App.css'
 import './admin.css'
 import './parent-auth.css'

@@ -22,12 +22,15 @@ import {
   completeGmailAuthorization,
   createGmailAuthorizationUrl
 } from '../services/gmailOAuth.js';
+import { gmailSynchronization } from '../services/gmailSync.js';
+import { getGmailMonitoring, updateGmailMonitoring } from '../services/gmailMonitoring.js';
 import {
   getOAuthCallbackFailureDetails,
   getOAuthProviderErrorDetails,
   OAuthCallbackFailure
 } from '../services/oauthCallbackFailure.js';
 import {
+  validateMonitoringInput,
   validateGmailPreferencesInput,
   validateGmailSearchTerm,
   validateGmailSenderSearchInput
@@ -98,6 +101,7 @@ gmailRouter.get('/api/integrations/gmail/authorize', async (req, res) => {
       'connect',
       'UNAUTHENTICATED',
       401,
+      'Authentication is required.',
       popupId
     );
   }
@@ -120,6 +124,7 @@ gmailRouter.get('/api/integrations/gmail/authorize', async (req, res) => {
         'connect',
         'GMAIL_INTEGRATION_NOT_CONFIGURED',
         503,
+        'Gmail integration is not configured.',
         popupId
       );
     }
@@ -130,6 +135,7 @@ gmailRouter.get('/api/integrations/gmail/authorize', async (req, res) => {
       'connect',
       'GMAIL_AUTHORIZATION_FAILED',
       500,
+      'Gmail authorization could not be started.',
       popupId
     );
   }
@@ -153,6 +159,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       'UNAUTHENTICATED',
       401,
+      'Authentication is required.',
       popupId
     );
   }
@@ -169,6 +176,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       'INVALID_OAUTH_STATE',
       400,
+      'Gmail authorization could not be verified. Start again.',
       popupId
     );
   }
@@ -190,6 +198,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       'GMAIL_SESSION_PERSISTENCE_FAILED',
       500,
+      'Gmail authorization could not be completed.',
       popupId
     );
   }
@@ -202,6 +211,9 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       failure.code,
       failure.statusCode,
+      failure.code === 'GMAIL_AUTHORIZATION_CANCELLED'
+        ? 'Gmail authorization was cancelled.'
+        : 'Gmail authorization could not be completed.',
       popupId
     );
   }
@@ -212,6 +224,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       'GMAIL_AUTHORIZATION_CODE_MISSING',
       400,
+      'Google did not return an authorization code.',
       popupId
     );
   }
@@ -228,10 +241,13 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
         'connect',
         'GMAIL_OAUTH_FAILED',
         502,
+        'Gmail authorization could not be completed.',
         popupId
       );
     }
-    return sendOAuthCallbackSuccess(res, 'gmail', 'connect', popupId);
+    return popupId
+      ? sendOAuthCallbackSuccess(res, 'gmail', 'connect', popupId)
+      : res.status(200).json({ data: { connection } });
   } catch (error) {
     if (error instanceof GmailOAuthConfigurationError) {
       return sendOAuthCallbackFailure(
@@ -240,6 +256,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
         'connect',
         'GMAIL_INTEGRATION_NOT_CONFIGURED',
         503,
+        'Gmail integration is not configured.',
         popupId
       );
     }
@@ -261,6 +278,7 @@ gmailRouter.get('/api/integrations/gmail/callback', async (req, res) => {
       'connect',
       failure.code,
       failure.statusCode,
+      'Gmail authorization could not be completed.',
       popupId
     );
   }
@@ -435,6 +453,7 @@ gmailRouter.get(
       if (result.status === 'not-found') return sendConnectionNotFound(res);
       return res
         .status(200)
+        .set('Cache-Control', 'no-store')
         .json({ data: { preferences: result.preferences } });
     } catch {
       logger.error('Gmail preferences request failed');
@@ -475,34 +494,10 @@ gmailRouter.put(
         connectionId,
         validation.value
       );
-      if (result.status === 'not-found') return sendConnectionNotFound(res);
-      if (result.status === 'reconnect-required') {
-        return res.status(409).json({
-          error: {
-            code: 'GMAIL_RECONNECT_REQUIRED',
-            message: 'Reconnect this Gmail account before selecting labels.'
-          }
-        });
-      }
-      if (result.status === 'rate-limited') return sendGmailRateLimited(res);
-      if (result.status === 'invalid-labels') {
-        return res.status(400).json({
-          error: {
-            code: 'INVALID_GMAIL_LABEL_IDS',
-            message: 'One or more selected labels do not belong to this Gmail account.'
-          }
-        });
-      }
-      if (result.status === 'provider-error') {
-        return res.status(502).json({
-          error: {
-            code: 'GMAIL_LABELS_FAILED',
-            message: 'Gmail labels could not be verified.'
-          }
-        });
-      }
+      if (result.status !== 'ok') return sendPreferenceFailure(res, result.status);
       return res
         .status(200)
+        .set('Cache-Control', 'no-store')
         .json({ data: { preferences: result.preferences } });
     } catch (error) {
       if (error instanceof GmailOAuthConfigurationError) {
@@ -518,6 +513,96 @@ gmailRouter.put(
     }
   }
 );
+
+const monitoringPath = '/api/integrations/gmail/connections/:id/monitoring';
+
+const preferenceFailures = {
+  'not-found': [404, 'GMAIL_CONNECTION_NOT_FOUND', 'The Gmail connection could not be found.'],
+  'reconnect-required': [409, 'GMAIL_RECONNECT_REQUIRED', 'Reconnect this Gmail account to continue.'],
+  'rate-limited': [429, 'GMAIL_RATE_LIMITED', 'Gmail is temporarily rate-limiting requests. Try again shortly.'],
+  'invalid-labels': [400, 'INVALID_GMAIL_LABEL_IDS', 'One or more selected labels do not belong to this Gmail account.'],
+  'provider-error': [502, 'GMAIL_LABELS_FAILED', 'Gmail labels could not be verified.'],
+  conflict: [400, 'VALIDATION_ERROR', 'A source cannot be both approved and blocked.'],
+  stale: [409, 'GMAIL_MONITORING_CHANGED', 'Reload and review the current monitoring settings.'],
+  'owner-required': [403, 'HOUSEHOLD_OWNER_REQUIRED', 'Only a household owner can enable monitoring.'],
+  'invalid-scope': [400, 'VALIDATION_ERROR', 'Select at least one approved source and resolve invalid preferences.']
+} as const;
+
+function sendPreferenceFailure(res: Response, status: keyof typeof preferenceFailures) {
+  const [httpStatus, code, message] = preferenceFailures[status];
+  return res.status(httpStatus).json({ error: { code, message } });
+}
+
+async function monitoringRequest(req: Request, res: Response) {
+  res.set('Cache-Control', 'no-store');
+  if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+  if (typeof req.params.id !== 'string') return sendConnectionNotFound(res);
+  const input = req.method === 'PUT' ? validateMonitoringInput(req.body) : undefined;
+  if (input === null) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid monitoring settings or missing approval.' }
+    });
+  }
+  try {
+    const result = input
+      ? await updateGmailMonitoring(req.session.userId, req.params.id, input)
+      : await getGmailMonitoring(req.session.userId, req.params.id);
+    if (result.status !== 'ok') return sendPreferenceFailure(res, result.status);
+    return res.status(200).json({ data: { monitoring: result.monitoring } });
+  } catch (error) {
+    if (error instanceof GmailOAuthConfigurationError) return sendConfigurationUnavailable(res);
+    logger.error('Gmail monitoring request failed');
+    return res.status(500).json({
+      error: { code: 'GMAIL_MONITORING_FAILED', message: 'Gmail monitoring settings could not be processed.' }
+    });
+  }
+}
+
+gmailRouter.get(monitoringPath, requireAuthorizedOrigin, monitoringRequest);
+gmailRouter.put(monitoringPath, requireAuthorizedOrigin, monitoringRequest);
+
+const syncErrors = {
+  configuration: [503, 'GMAIL_INTEGRATION_NOT_CONFIGURED', 'Gmail integration requires configuration.'],
+  not_found: [404, 'GMAIL_CONNECTION_NOT_FOUND', 'The Gmail connection could not be found.'],
+  owner_required: [403, 'HOUSEHOLD_OWNER_REQUIRED', 'Only the household owner can synchronize Gmail.'],
+  disabled: [409, 'GMAIL_MONITORING_DISABLED', 'Review and enable Gmail monitoring first.'],
+  invalid_scope: [409, 'GMAIL_MONITORING_SCOPE_INVALID', 'Review the selected senders and labels.'],
+  changed: [409, 'GMAIL_MONITORING_CHANGED', 'Reload the current Gmail monitoring settings.'],
+  busy: [409, 'GMAIL_SYNC_BUSY', 'Synchronization is already running or settings changed.'],
+  reconnect_required: [409, 'GMAIL_RECONNECT_REQUIRED', 'Reconnect this Gmail account.'],
+  pagination_reset: [409, 'GMAIL_SYNC_PAGE_RESET', 'Retry to resume the current search window.'],
+  rate_limited: [429, 'GMAIL_RATE_LIMITED', 'Gmail is temporarily rate-limiting requests. Try again later.'],
+  provider_unavailable: [502, 'GMAIL_SYNC_UNAVAILABLE', 'Gmail synchronization is temporarily unavailable.'],
+  timeout: [504, 'GMAIL_SYNC_TIMEOUT', 'Synchronization timed out. Retry to resume.'],
+  interrupted: [503, 'GMAIL_SYNC_INTERRUPTED', 'Retry to resume synchronization.']
+} as const;
+
+async function syncRequest(req: Request, res: Response) {
+  if (!isValidUserId(req.session.userId)) return sendUnauthorized(res);
+  if (typeof req.params.id !== 'string') return sendConnectionNotFound(res);
+  if (Object.keys(req.query).length || (req.body !== undefined &&
+      (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length))) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'No synchronization parameters are accepted.' } });
+  }
+  try {
+    const result = await gmailSynchronization(req.session.userId, req.params.id, req.method === 'POST' ? 'run' : 'status');
+    if (result.status === 'ok') return res.status(200).json({ data: { sync: result.sync } });
+    const [httpStatus, code, message] = syncErrors[result.status];
+    return res.status(httpStatus).json({ error: { code, message } });
+  } catch (error) {
+    if (error instanceof GmailOAuthConfigurationError) return sendConfigurationUnavailable(res);
+    logger.error('Gmail synchronization request failed');
+    return res.status(500).json({ error: { code: 'GMAIL_SYNC_FAILED', message: 'Synchronization could not be completed.' } });
+  }
+}
+
+const syncPath = '/api/integrations/gmail/connections/:id/sync';
+gmailRouter.use([syncPath, syncPath + '-status'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+gmailRouter.post(syncPath, requireAuthorizedOrigin, syncRequest);
+gmailRouter.get(syncPath + '-status', requireAuthorizedOrigin, syncRequest);
 
 gmailRouter.delete(
   '/api/integrations/gmail/connections/:id',

@@ -57,8 +57,8 @@ describe('Family Insights presentation', () => {
     expect(metrics).toContainEqual({
       id: 'tasks',
       label: 'Shared tasks',
-      value: 'Unavailable',
-      detail: 'Action Center is not available yet',
+      value: 'Coming soon',
+      detail: 'In your Action Centre',
     })
   })
 

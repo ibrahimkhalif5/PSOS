@@ -50,11 +50,10 @@ describe('Calendar page connection and loading states', () => {
     }))
 
     expect(markup).toContain('Save')
-    expect(markup).not.toContain('Allow event changes')
-    expect(markup).not.toContain('additional, optional Google permission')
+    expect(markup).not.toContain('Allow ParentsOS to update your calendar')
   })
 
-  it('shows optional write consent only when the connected account lacks it', () => {
+  it('clearly asks to allow changes when the connected account lacks it', () => {
     const formState = {
       mode: 'create',
       values: {
@@ -74,8 +73,9 @@ describe('Calendar page connection and loading states', () => {
       onClose: () => {}, onAuthorizeWrite: () => {},
     }))
 
-    expect(markup).toContain('Allow event changes')
-    expect(markup).toContain('Google will ask only if this account has not already granted it.')
+    expect(markup).toContain('Allow ParentsOS to update your calendar')
+    expect(markup).toContain('>Allow</button>')
+    expect(markup).toContain('type="submit">Save</button>')
   })
 
   it('offers event deletion only when write access and calendar edit permission are available', () => {

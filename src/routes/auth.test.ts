@@ -89,6 +89,8 @@ import {
   passwordResetRateLimiter
 } from '../lib/passwordResetRateLimit.js';
 
+const minimumPolicyPassword = 'abcdef1!';
+
 function registrationBody() {
   return {
     firstName: ' Maya ',
@@ -294,14 +296,14 @@ describe('POST /api/auth/reset-password', () => {
 
     const response = await request(app)
       .post('/api/auth/reset-password')
-      .send({ token, newPassword: 'new-password-63' });
+      .send({ token, newPassword: minimumPolicyPassword });
 
     expect(response.status).toBe(200);
     expect(response.body.message).toBe('Password has been reset successfully.');
     expect(JSON.stringify(response.body)).not.toContain(token);
     expect(completePasswordResetMock).toHaveBeenCalledWith(
       token,
-      'new-password-63'
+      minimumPolicyPassword
     );
   });
 
@@ -332,6 +334,39 @@ describe('POST /api/auth/reset-password', () => {
   });
 });
 
+describe('new password policy', () => {
+  it.each([
+    ['numbers only', '12345678', 'Must include at least one letter. Must include at least one special character.'],
+    ['letters only', 'abcdefgh', 'Must include at least one number. Must include at least one special character.'],
+    ['missing a special character', 'abcdef12', 'Must include at least one special character.'],
+    ['whitespace in place of a special character', 'abcdef1 \t', 'Must include at least one special character.'],
+    ['missing a number', 'abcdefg!', 'Must include at least one number.'],
+    ['missing a letter', '1234567!', 'Must include at least one letter.'],
+    ['shorter than eight characters', 'abcde1!', 'Must be between 8 and 32 characters.'],
+    ['longer than 32 characters', `${'a'.repeat(31)}1!`, 'Must be between 8 and 32 characters.']
+  ])('reports the same requirements when the password is %s', async (_label, password, message) => {
+    const registration = await request(app)
+      .post('/api/auth/register')
+      .send({ ...registrationBody(), password });
+    const reset = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ token: Buffer.alloc(32, 7).toString('base64url'), newPassword: password });
+
+    expect(registration.status).toBe(400);
+    expect(registration.body.error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { password: message }
+    });
+    expect(reset.status).toBe(400);
+    expect(reset.body.error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { newPassword: message }
+    });
+    expect(registerUserMock).not.toHaveBeenCalled();
+    expect(completePasswordResetMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/auth/login', () => {
   const user = {
     id: '65f1a4b2c3d4e5f678901234',
@@ -345,7 +380,10 @@ describe('POST /api/auth/login', () => {
     password: 'P@ssw0rd-Example'
   };
 
-  it('authenticates a verified account and creates a safe session cookie', async () => {
+  it.each([
+    ['current policy', loginBody.password],
+    ['legacy policy', 'legacyletters']
+  ])('authenticates a verified account and creates a safe session cookie under the %s', async (_policy, password) => {
     authenticateUserMock.mockResolvedValue({ status: 'authenticated', user });
     getAuthenticatedUserProfileMock.mockResolvedValue(user);
     const client = request.agent(app);
@@ -353,7 +391,7 @@ describe('POST /api/auth/login', () => {
     const login = await client
       .post('/api/auth/login')
       .set('Origin', 'http://localhost:3000')
-      .send(loginBody);
+      .send({ ...loginBody, password });
 
     expect(login.status).toBe(200);
     expect(login.body).toEqual({ data: { user } });
@@ -362,7 +400,7 @@ describe('POST /api/auth/login', () => {
     expect(String(login.headers['set-cookie'])).toContain('SameSite=Lax');
     expect(authenticateUserMock).toHaveBeenCalledWith(
       'maya.chen@example.com',
-      loginBody.password
+      password
     );
     expect(JSON.stringify(login.body)).not.toContain('passwordHash');
     expect(JSON.stringify(login.body)).not.toContain('registrationMethod');
@@ -601,7 +639,7 @@ describe('POST /api/auth/register', () => {
       rawToken: 'synthetic-raw-verification-token'
     });
 
-    const body = registrationBody();
+    const body = { ...registrationBody(), password: minimumPolicyPassword };
     const response = await request(app).post('/api/auth/register').send(body);
 
     expect(response.status).toBe(201);
@@ -948,72 +986,47 @@ describe('/api/auth/account-deletion', () => {
     );
   });
 
-  it('forwards a validated Other explanation to the deletion service', async () => {
+  it.each([undefined, ''])('passes verified Google session authentication with an omitted or empty password', async (currentPassword) => {
+    authenticateWithGoogleMock.mockResolvedValue({
+      status: 'authenticated',
+      user,
+      isNewUser: false
+    });
     requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
-    const client = await signedInClient();
-    const deletionBody = {
-      ...body,
-      reason: 'other',
-      explanation: 'A brief explanation.'
-    };
+    const client = request.agent(app);
+    const login = await client
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send({
+        credential: 'synthetic-google-id-token',
+        ageConfirmed: true,
+        acceptTermsOfService: true,
+        acceptPrivacyPolicy: true
+      });
+    expect(login.status).toBe(200);
 
     const response = await client
       .post('/api/auth/account-deletion')
       .set('Origin', 'http://localhost:3000')
-      .send(deletionBody);
+      .send({
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'privacy_concerns',
+        ...(currentPassword === undefined ? {} : { currentPassword })
+      });
 
     expect(response.status).toBe(200);
     expect(requestAccountDeletionMock).toHaveBeenCalledWith(
       user.id,
-      deletionBody,
-      undefined
+      {
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'privacy_concerns',
+        ...(currentPassword === undefined ? {} : { currentPassword })
+      },
+      { userId: user.id, authenticatedAt: expect.any(Number) }
     );
   });
-
-  it.each([undefined, ''])(
-    'records verified Google authentication for deletion requests with password %s',
-    async (currentPassword) => {
-      authenticateWithGoogleMock.mockResolvedValue({
-        status: 'authenticated',
-        user,
-        isNewUser: false
-      });
-      requestAccountDeletionMock.mockResolvedValue({ status: 'deleted' });
-      const client = request.agent(app);
-      const login = await client
-        .post('/api/auth/google')
-        .set('Origin', 'http://localhost:3000')
-        .send({
-          credential: 'synthetic-google-id-token',
-          ageConfirmed: true,
-          acceptTermsOfService: true,
-          acceptPrivacyPolicy: true
-        });
-      expect(login.status).toBe(200);
-
-      const response = await client
-        .post('/api/auth/account-deletion')
-        .set('Origin', 'http://localhost:3000')
-        .send({
-          confirmDeletion: true,
-          scope: 'account',
-          reason: 'privacy_concerns',
-          ...(currentPassword === undefined ? {} : { currentPassword })
-        });
-
-      expect(response.status).toBe(200);
-      expect(requestAccountDeletionMock).toHaveBeenCalledWith(
-        user.id,
-        {
-          confirmDeletion: true,
-          scope: 'account',
-          reason: 'privacy_concerns',
-          ...(currentPassword === undefined ? {} : { currentPassword })
-        },
-        { userId: user.id, authenticatedAt: expect.any(Number) }
-      );
-    }
-  );
 
   it('does not carry Google authentication into a subsequent password session', async () => {
     authenticateWithGoogleMock.mockResolvedValue({
@@ -1053,6 +1066,41 @@ describe('/api/auth/account-deletion', () => {
       body,
       undefined
     );
+  });
+
+  it('does not carry Google authentication into another session or password login', async () => {
+    authenticateWithGoogleMock.mockResolvedValue({
+      status: 'authenticated',
+      user,
+      isNewUser: false
+    });
+    const googleClient = request.agent(app);
+    await googleClient
+      .post('/api/auth/google')
+      .set('Origin', 'http://localhost:3000')
+      .send({ credential: 'synthetic-google-id-token' });
+
+    const passwordClient = await signedInClient();
+    requestAccountDeletionMock.mockResolvedValue({ status: 'google-reauthentication-required' });
+    const otherSession = await passwordClient
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+    expect(otherSession.body.error.code).toBe('GOOGLE_REAUTHENTICATION_REQUIRED');
+    expect(requestAccountDeletionMock).toHaveBeenLastCalledWith(user.id, body, undefined);
+
+    const otherUser = { ...user, id: '65f1a4b2c3d4e5f678901236' };
+    authenticateUserMock.mockResolvedValue({ status: 'authenticated', user: otherUser });
+    const login = await googleClient
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email: otherUser.email, password: body.currentPassword });
+    expect(login.status).toBe(200);
+    await googleClient
+      .post('/api/auth/account-deletion')
+      .set('Origin', 'http://localhost:3000')
+      .send(body);
+    expect(requestAccountDeletionMock).toHaveBeenLastCalledWith(otherUser.id, body, undefined);
   });
 
   it('requires authentication and explicit valid confirmation', async () => {

@@ -98,7 +98,7 @@ describe('Calendar event form contracts', () => {
   })
 
   it('explains backend validation, permission, and session errors inline', () => {
-    expect(getCalendarApiErrorMessage({ code: 'CALENDAR_WRITE_AUTHORIZATION_REQUIRED' })).toContain('Approve optional')
+    expect(getCalendarApiErrorMessage({ code: 'CALENDAR_WRITE_AUTHORIZATION_REQUIRED' })).toContain('Allow ParentsOS to update your calendar first')
     expect(getCalendarApiErrorMessage({ status: 401 })).toContain('session expired')
     expect(getCalendarApiErrorMessage({ code: 'CALENDAR_EVENT_TIME_INVALID' })).toContain('start and end')
   })

@@ -141,6 +141,19 @@ describe('requestPasswordReset', () => {
 });
 
 describe('completePasswordReset', () => {
+  it('rejects a noncompliant password before hashing or consuming a valid reset token', async () => {
+    const hashPassword = vi.fn(async () => 'synthetic-password-hash');
+    const { dependencies, operations } = makeDependencies({ hashPassword });
+
+    await expect(
+      completePasswordReset(rawToken, 'letters123', dependencies)
+    ).resolves.toEqual({ status: 'invalid-token' });
+
+    expect(hashPassword).not.toHaveBeenCalled();
+    expect(operations.consumeChallenge).not.toHaveBeenCalled();
+    expect(operations.updatePasswordHash).not.toHaveBeenCalled();
+  });
+
   it('atomically updates the password and invalidates every session', async () => {
     const operations = makeOperations();
     const hashPassword = vi.fn<PasswordResetDependencies['hashPassword']>(

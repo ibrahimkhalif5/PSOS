@@ -212,3 +212,41 @@
 - Cleanup removes the User, verification and reset tokens, all MongoDB sessions, Gmail/Calendar connection records, summary preferences, user memberships/invitations, and an isolated owner household with its family members and household records. Google data is not changed or revoked.
 - Safety: requests from active co-parents are rejected; owners with an accepted co-parent are blocked without data changes. Google-only accounts still require recent authentication. This is active-database deletion for local development/testing only; backups and production retention remain separate.
 - Postman now provides the disposable registration → verification → login → household/data setup → delete → old-session/credential/token checks → same-email re-registration → fresh-household sequence. Tokens and test credentials stay in a private local environment.
+
+## 2026-12-26 — PPRRF 2.5 Phase 1 (KAN-6 / KAN-67)
+
+- Added owner-only creation, cursor listing and original retrieval for manual sources. Approval on every submission and Unicode limits are provisional development safeguards. The approval record is separate from registration consent.
+- Enforced a household-scoped unique key for kind and line-ending-normalized text. Source creation increments the household document version inside the transaction so deletion conflicts with concurrent inserts. Eligible KAN-72 cleanup includes sources.
+- Added focused validation, service, HTTP and deletion tests plus 15 Postman requests. A logging regression test caught a mounted router path mismatch. The access log filter now uses the original URL to exclude source requests.
+- On a temporary replica set, five concurrent equivalent submissions produced one creation and four conflicts. Forced deletion failure restored the account and originals. Concurrent deletion left zero sources in the deleted household and preserved the other household's source.
+- All 15 live Postman requests passed with zero failures, errors or skipped tests. The previous 561 backend tests, typecheck and build passed on the same application code.
+- Proposed for KAN-13 is one **Add Information** interface with **Quick note** and **Write a document** modes, optional attachments in either mode, and file-only submission. Keep parent-provided context separate from the original document contents for future AI extraction.
+
+## 2026-12-26 — KAN-82 secure household attachments
+
+- Stages A and B added private local/S3 storage, durable MongoDB cleanup, approved owner-only multipart submissions, PDF/image/XLSX validation, mandatory ClamAV checks and authorized downloads. No extraction or live AWS operations.
+- Stage C added fresh synthetic fixtures and 22 ordered Desktop requests. The file-only originals change on every preparation. A local manifest supplies the expected PDF SHA-256. Both KAN-67 list tests now require zero attachments on text-only sources.
+- The full suite passed 605 tests across 68 files. The separate HTTP harness initially saw a connection reset with file-backed Supertest bodies. Preparing the bytes before submission allowed all 22 requests and 23 assertions to pass without changing the API or assertions. The harness uses isolated MongoDB and storage, injected sessions and a scanner double.
+- Typecheck and build passed. No live ClamAV or Desktop run yet. README covers Windows scanner configuration, frontend contracts and the manual sequence. Two moderate audit findings trace to the same MongoDB driver advisory. Dependency updates were deferred.
+
+## 2026-12-27 — KAN-82 Postman Free and local verification
+
+- Fixture preparation now embeds the run ID, PDF size and SHA-256 in a local collection. Import the fresh copy before each run. No iteration data file is needed.
+- Two isolated runs passed. The developer then verified real ClamAV and local storage in Postman Desktop Free with 22 requests and 23 assertions passing, no failures, errors or skips. AWS and frontend verification remain pending.
+
+## 2026-12-28 - PPRRF 2.5 / KAN-83 A-E and F1
+
+- Integrated explicit Gmail monitoring, bounded manual and optional automatic metadata sync, deduplicated Source references and separately approved on-demand content with scanned attachments. The worker defaults off.
+- F1 fixed unchanged preference saves hiding Sources, Gmail request logging and lost Retry-After and reconnect information on content failures. Kept the privacy boundary at the first whole second at or after approval. Exact local checks and bounded overlap remain in place.
+- Passed 93 focused tests and one complete run of 694 tests in 75 files, typecheck and build. Verified offline Postman scripts, the synthetic PDF hash and isolated setup and shutdown. [Live verification](./KAN83_LIVE_TEST.md) is pending. No live mailbox, production service or application database operations. Frontend integration, product decisions, deployment and sign-off remain open.
+
+## 2026-12-29 - KAN-83 F2 backend delivery
+
+- The developer confirmed all 27 Postman Desktop requests, including expected denials, using synthetic messages in an existing controlled Gmail mailbox. The mailbox was not empty or dedicated. Live checks covered Google OAuth, monitoring approval, sender and label precedence, unrelated mail exclusion, manual sync, deduplication, Source listing and detail, per-message approval and withdrawal, text retrieval, automatic polling and monitoring deactivation.
+- Request 18 initially returned 404. The opaque ID now binds the Source, MIME path and part ID. Only the latest authorized Gmail read supplies the external attachment ID for download. The live PDF download passed real ClamAV scanning and both Postman and independent PowerShell SHA-256 checks.
+- Final backend regression passed 696 tests in 75 files, including four disposable replica-set suites. Typecheck, build and whitespace checks passed. Frontend integration and production rollout remain pending. Resolve consent, retention, co-parent visibility and notification decisions with the client. Production Google OAuth verification is still required.
+
+## 2026-12-29 - KAN-83 approved display fields
+
+- Added subject, sender name and address, sent and received times and match category to approved content using existing reads. The previous 27 live requests at `3a1d57a` predate these fields. See README for the short pending frontend check.
+- The final full run passed all 700 tests across 76 files without code changes. The first run passed 699 of 700. The timing-sensitive Gmail sync concurrency test passed in both the isolated 29-test rerun and the final suite. Typecheck, build, whitespace checks, 254 Postman script syntax checks and offline contract simulations passed.

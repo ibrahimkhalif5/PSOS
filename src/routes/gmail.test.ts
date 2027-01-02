@@ -44,6 +44,12 @@ vi.mock('../services/gmailConnections.js', () => ({
   disconnectGmailConnection: disconnectConnectionMock
 }));
 
+vi.mock('../services/gmailMonitoring.js', () => ({
+  getGmailMonitoring: vi.fn(), updateGmailMonitoring: vi.fn()
+}));
+import { getGmailMonitoring, updateGmailMonitoring } from '../services/gmailMonitoring.js';
+vi.mock('../services/gmailSync.js', () => ({ gmailSynchronization: vi.fn() }));
+import { gmailSynchronization } from '../services/gmailSync.js';
 import { app } from '../app.js';
 import { logger } from '../lib/logger.js';
 import { OAuthCallbackFailure } from '../services/oauthCallbackFailure.js';
@@ -123,8 +129,8 @@ describe('Gmail OAuth routes', () => {
     );
 
     expect(response.status).toBe(401);
-    expect(response.headers['content-type']).toContain('text/html');
-    expect(response.text).toContain('"code":"UNAUTHENTICATED"');
+    expect(response.headers['content-type']).toContain('application/json');
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
     expect(createAuthorizationUrlMock).not.toHaveBeenCalled();
   });
 
@@ -150,6 +156,20 @@ describe('Gmail OAuth routes', () => {
     const state = new URL(response.headers.location).searchParams.get('state');
     expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(createAuthorizationUrlMock).toHaveBeenCalledWith(state);
+  });
+
+  it('returns only safe connection metadata for a standard JSON callback', async () => {
+    const client = await authenticatedClient();
+    const authorization = await client.get('/api/integrations/gmail/authorize');
+    const state = new URL(authorization.headers.location).searchParams.get('state');
+    const callback = await client
+      .get('/api/integrations/gmail/callback')
+      .query({ state, code: 'authorization-code-secret' });
+
+    expect(callback.status).toBe(200);
+    expect(callback.headers['content-type']).toContain('application/json');
+    expect(callback.body).toEqual({ data: { connection } });
+    expect(callback.text).not.toContain('authorization-code-secret');
   });
 
   it('processes the callback once and returns the centralized popup completion page', async () => {
@@ -189,8 +209,8 @@ describe('Gmail OAuth routes', () => {
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code-secret' });
     expect(replay.status).toBe(400);
-    expect(replay.headers['content-type']).toContain('text/html');
-    expect(replay.text).toContain('"code":"INVALID_OAUTH_STATE"');
+    expect(replay.headers['content-type']).toContain('application/json');
+    expect(replay.body.error.code).toBe('INVALID_OAUTH_STATE');
     expect(completeAuthorizationMock).toHaveBeenCalledTimes(1);
   });
 
@@ -244,8 +264,8 @@ describe('Gmail OAuth routes', () => {
       .query({ state, code: 'private-authorization-code' });
 
     expect(callback.status).toBe(503);
-    expect(callback.headers['content-type']).toContain('text/html');
-    expect(callback.text).toContain('"code":"GMAIL_REDIRECT_URI_MISMATCH"');
+    expect(callback.headers['content-type']).toContain('application/json');
+    expect(callback.body.error.code).toBe('GMAIL_REDIRECT_URI_MISMATCH');
     expect(JSON.stringify(error.mock.calls)).toContain('"stage":"token_exchange"');
     expect(JSON.stringify(error.mock.calls)).toContain('redirect_uri_mismatch');
     expect(JSON.stringify(error.mock.calls)).not.toContain(
@@ -271,16 +291,16 @@ describe('Gmail OAuth routes', () => {
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code' });
     expect(expired.status).toBe(400);
-    expect(expired.headers['content-type']).toContain('text/html');
-    expect(expired.text).toContain('"code":"INVALID_OAUTH_STATE"');
+    expect(expired.headers['content-type']).toContain('application/json');
+    expect(expired.body.error.code).toBe('INVALID_OAUTH_STATE');
 
     const anotherClient = await authenticatedClient();
     const crossSession = await anotherClient
       .get('/api/integrations/gmail/callback')
       .query({ state, code: 'authorization-code' });
     expect(crossSession.status).toBe(400);
-    expect(crossSession.headers['content-type']).toContain('text/html');
-    expect(crossSession.text).toContain('"code":"INVALID_OAUTH_STATE"');
+    expect(crossSession.headers['content-type']).toContain('application/json');
+    expect(crossSession.body.error.code).toBe('INVALID_OAUTH_STATE');
     expect(completeAuthorizationMock).not.toHaveBeenCalled();
   });
 
@@ -347,6 +367,15 @@ describe('Gmail OAuth routes', () => {
       `/api/integrations/gmail/connections/${connection.id}/senders?search=private%40school.example`
     );
 
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it('keeps label searches, monitoring paths and callback variants out of HTTP logs', async () => {
+    const info = vi.spyOn(logger, 'info');
+    for (const path of ['connections/fixture/labels?search=private-label', 'connections/fixture/monitoring',
+      'callback/?code=private-code']) {
+      await request(app).get('/api/integrations/gmail/' + path);
+    }
     expect(info).not.toHaveBeenCalled();
   });
 
@@ -462,5 +491,111 @@ describe('Gmail OAuth routes', () => {
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
     expect(disconnectConnectionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Gmail monitoring endpoints', () => {
+  const path = `/api/integrations/gmail/connections/${connection.id}/monitoring`;
+  const origin = 'http://localhost:3000';
+  const approval = { enabled: true, monitoringApproved: true, revision: 3, policyVersion: 'gmail-monitoring-v1' };
+  it('requires session and authorized origin', async () => {
+    expect((await request(app).get(path)).status).toBe(401);
+    expect((await request(app).put(path).set('Origin', origin).send(approval)).status).toBe(401);
+    const client = await authenticatedClient();
+    expect((await client.get(path).set('Origin', 'https://other.example')).status).toBe(403);
+    expect((await client.put(path).set('Origin', 'https://other.example').send(approval)).status).toBe(403);
+    expect(getGmailMonitoring).not.toHaveBeenCalled();
+    expect(updateGmailMonitoring).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit approval of the reviewed revision and rejects client identity or extra consent', async () => {
+    const client = await authenticatedClient();
+    for (const body of [{ enabled: true }, { ...approval, monitoringApproved: 'true' },
+      { ...approval, revision: -1 }, { ...approval, sensitiveApproved: true }, { ...approval, userId: user.id },
+      { enabled: false, householdId: user.id }]) {
+      expect((await client.put(path).set('Origin', origin).send(body)).status).toBe(400);
+    }
+    expect(updateGmailMonitoring).not.toHaveBeenCalled();
+  });
+
+  it('reads, enables and disables the session owner?s connection without caching', async () => {
+    const client = await authenticatedClient();
+    const monitoring = {
+      enabled: false, connectionStatus: 'connected' as const, revision: 3, policyVersion: approval.policyVersion,
+      approvedAt: null, scope: { senderEmails: ['school@example.test'], labelIds: [], blockedSenderEmails: [], blockedLabelIds: [] }
+    };
+    vi.mocked(getGmailMonitoring).mockResolvedValueOnce({ status: 'ok', monitoring });
+    const response = await client.get(path);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body.data.monitoring).toEqual(monitoring);
+    expect(getGmailMonitoring).toHaveBeenCalledWith(user.id, connection.id);
+    for (const body of [approval, { enabled: false }]) {
+      vi.mocked(updateGmailMonitoring).mockResolvedValueOnce({ status: 'ok', monitoring: { ...monitoring, enabled: body.enabled } });
+      const result = await client.put(path).set('Origin', origin).send(body);
+      expect(result.status).toBe(200);
+      expect(result.body.data.monitoring.enabled).toBe(body.enabled);
+      expect(updateGmailMonitoring).toHaveBeenLastCalledWith(user.id, connection.id, body);
+    }
+  });
+
+  it('maps hidden connections, owner restrictions and stale authorization to safe errors', async () => {
+    const client = await authenticatedClient();
+    for (const [status, expected] of [['not-found', 404], ['owner-required', 403], ['stale', 409],
+      ['reconnect-required', 409], ['invalid-scope', 400], ['rate-limited', 429]] as const) {
+      vi.mocked(updateGmailMonitoring).mockResolvedValueOnce({ status });
+      const result = await client.put(path).set('Origin', origin).send(approval);
+      expect(result.status).toBe(expected);
+      expect(result.body.error.code).toBeTruthy();
+    }
+  });
+});
+
+describe('Gmail synchronization HTTP contract', () => {
+  const path = `/api/integrations/gmail/connections/${connection.id}/sync`;
+  const status = path + '-status';
+  const origin = 'http://localhost:3000';
+
+  it('rejects missing sessions, untrusted origins and client work parameters', async () => {
+    await request(app).get(status).expect(401);
+    await request(app).post(path).expect(401);
+    const client = await authenticatedClient();
+    await client.post(path).set('Origin', 'https://other.example').expect(403);
+    await client.get(status).set('Origin', 'https://other.example').expect(403);
+    await client.post(path).set('Origin', origin).send({ userId: user.id, query: 'in:anywhere' }).expect(400);
+    await client.get(status + '?pageToken=hidden').expect(400);
+    expect(gmailSynchronization).not.toHaveBeenCalled();
+  });
+
+  it('returns a synchronous safe response scoped to the session and connection', async () => {
+    const client = await authenticatedClient();
+    const sync = {
+      status: 'partial', eligible: 2, duplicates: 1, registered: 1, failure: null,
+      hasMore: true, lastSuccessfulAt: null, workerEnabled: false, trigger: 'manual' as const,
+      paused: false, failureCount: 0, nextRunAt: null, retryAt: null
+    };
+    vi.mocked(gmailSynchronization).mockResolvedValue({ status: 'ok', sync });
+    const response = await client.post(path).set('Origin', origin).send({}).expect(200);
+    expect(gmailSynchronization).toHaveBeenCalledWith(user.id, connection.id, 'run');
+    expect(response.body).toEqual({ data: { sync } });
+    expect(response.headers['cache-control']).toBe('no-store');
+    const read = await client.get(status).set('Origin', origin).expect(200);
+    expect(read.headers['cache-control']).toBe('no-store');
+    expect(gmailSynchronization).toHaveBeenLastCalledWith(user.id, connection.id, 'status');
+  });
+
+  it('maps authorization and retry errors without returning provider details', async () => {
+    const client = await authenticatedClient();
+    for (const [result, code] of [['not_found', 404], ['owner_required', 403], ['busy', 409],
+      ['disabled', 409], ['changed', 409], ['reconnect_required', 409], ['pagination_reset', 409],
+      ['rate_limited', 429], ['timeout', 504], ['provider_unavailable', 502]] as const) {
+      vi.mocked(gmailSynchronization).mockResolvedValueOnce({ status: result });
+      const response = await client.post(path).set('Origin', origin).expect(code);
+      expect(response.body.error.code).toMatch(/^(GMAIL_|HOUSEHOLD_)/);
+    }
+    const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    vi.mocked(gmailSynchronization).mockRejectedValueOnce(new Error('provider-detail'));
+    const response = await client.post(path).set('Origin', origin).expect(500);
+    expect(response.text).not.toContain('provider-detail');
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('provider-detail');
   });
 });

@@ -7,7 +7,7 @@ import { PasswordResetTokenModel } from '../models/PasswordResetToken.js';
 import { UserModel, type RegistrationMethod } from '../models/User.js';
 import { hashPassword } from './passwordHasher.js';
 import { sendPasswordResetEmail } from './passwordResetEmail.js';
-import { isValidPassword } from '../validation/password.js';
+import { getPasswordValidationError } from '../validation/password.js';
 import { isValidVerificationTokenFormat } from '../validation/verifyEmail.js';
 
 export const PASSWORD_RESET_REQUEST_COOLDOWN_MS = 60_000;
@@ -225,7 +225,7 @@ export async function completePasswordReset(
 ): Promise<CompletePasswordResetResult> {
   if (
     !isValidVerificationTokenFormat(rawToken) ||
-    !isValidPassword(newPassword)
+    getPasswordValidationError(newPassword)
   ) {
     return { status: 'invalid-token' };
   }

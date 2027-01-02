@@ -45,5 +45,10 @@ describe('GmailConnection model', () => {
 
     expect(connection.senderEmails).toEqual([]);
     expect(connection.labelIds).toEqual([]);
+    expect(connection.blockedSenderEmails).toEqual([]);
+    expect(connection.blockedLabelIds).toEqual([]);
+    expect(connection.monitoringRevision).toBe(0);
+    expect(connection.monitoringApproval).toBeUndefined();
+    expect(gmailConnectionSchema.path('monitoringApproval').options.select).toBe(false);
   });
 });

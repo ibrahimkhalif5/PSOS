@@ -14,6 +14,20 @@ export function getDateKey(date) {
   return `${year}-${month}-${day}`
 }
 
+export function isSameDay(left, right) {
+  return getDateKey(left) === getDateKey(right)
+}
+
+// One key per calendar
+export function getCalendarKey(item) {
+  return `${item.connectionId}:${item.calendarId}`
+}
+
+// One key per event
+export function getEventKey(event) {
+  return `${getCalendarKey(event)}:${event.id}`
+}
+
 export function parseCalendarDate(value) {
   if (!value) return null
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
@@ -30,7 +44,12 @@ export function parseEventDate(event, edge = 'start') {
 
 export function findLinkedCalendarEvent(events, target) {
   if (!target?.id || !target.connectionId || !target.calendarId) return undefined
-  return events.find((event) => event.id === target.id && event.connectionId === target.connectionId && event.calendarId === target.calendarId)
+  return events.find(
+    (event) =>
+      event.id === target.id &&
+      event.connectionId === target.connectionId &&
+      event.calendarId === target.calendarId,
+  )
 }
 
 export function isAllDayEvent(event) {
@@ -48,7 +67,11 @@ export function eventOccursOnDate(event, date) {
   const range = getEventDateRange(event)
   if (!range) return false
   const dayStart = startOfDay(date)
-  const nextDay = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1)
+  const nextDay = new Date(
+    dayStart.getFullYear(),
+    dayStart.getMonth(),
+    dayStart.getDate() + 1,
+  )
   if (isAllDayEvent(event)) return range.start < nextDay && range.end > dayStart
   return range.start < nextDay && range.end > dayStart
 }
@@ -65,13 +88,25 @@ export function getEventsForDate(events, date) {
 export function getMonthGridDates(year, month) {
   const firstDay = new Date(year, month, 1)
   const gridStart = new Date(year, month, 1 - firstDay.getDay())
-  return Array.from({ length: 42 }, (_, index) => new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index))
+  return Array.from(
+    { length: 42 },
+    (_, index) =>
+      new Date(
+        gridStart.getFullYear(),
+        gridStart.getMonth(),
+        gridStart.getDate() + index,
+      ),
+  )
 }
 
 export function getWeekDates(date) {
   const sunday = startOfDay(date)
   sunday.setDate(sunday.getDate() - sunday.getDay())
-  return Array.from({ length: 7 }, (_, index) => new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + index))
+  return Array.from(
+    { length: 7 },
+    (_, index) =>
+      new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + index),
+  )
 }
 
 export function getVisibleDates(date, view) {
@@ -89,7 +124,12 @@ export function moveCalendarDate(date, view, direction) {
     const preferredDay = moved.getDate()
     moved.setDate(1)
     moved.setMonth(moved.getMonth() + direction)
-    moved.setDate(Math.min(preferredDay, new Date(moved.getFullYear(), moved.getMonth() + 1, 0).getDate()))
+    moved.setDate(
+      Math.min(
+        preferredDay,
+        new Date(moved.getFullYear(), moved.getMonth() + 1, 0).getDate(),
+      ),
+    )
   } else {
     const preferredDay = moved.getDate()
     moved.setFullYear(moved.getFullYear() + direction)
@@ -99,17 +139,29 @@ export function moveCalendarDate(date, view, direction) {
 }
 
 export function formatCalendarHeading(date, view, locale) {
-  if (view === 'year') return new Intl.DateTimeFormat(locale, { year: 'numeric' }).format(date)
-  if (view === 'month') return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(date)
-  if (view === 'day') return new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date)
+  if (view === 'year')
+    return new Intl.DateTimeFormat(locale, { year: 'numeric' }).format(date)
+  if (view === 'month')
+    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
+      date,
+    )
+  if (view === 'day')
+    return new Intl.DateTimeFormat(locale, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(date)
   const days = getWeekDates(date)
   const start = days[0]
   const end = days[6]
   const startMonth = new Intl.DateTimeFormat(locale, { month: 'short' }).format(start)
   const endMonth = new Intl.DateTimeFormat(locale, { month: 'short' }).format(end)
   const year = date.getFullYear()
-  if (start.getFullYear() !== end.getFullYear()) return `${startMonth} ${start.getDate()}, ${start.getFullYear()} – ${endMonth} ${end.getDate()}, ${end.getFullYear()}`
-  if (start.getMonth() !== end.getMonth()) return `${startMonth} ${start.getDate()} – ${endMonth} ${end.getDate()}, ${year}`
+  if (start.getFullYear() !== end.getFullYear())
+    return `${startMonth} ${start.getDate()}, ${start.getFullYear()} – ${endMonth} ${end.getDate()}, ${end.getFullYear()}`
+  if (start.getMonth() !== end.getMonth())
+    return `${startMonth} ${start.getDate()} – ${endMonth} ${end.getDate()}, ${year}`
   return `${startMonth} ${start.getDate()}–${end.getDate()}, ${year}`
 }
 
@@ -118,7 +170,9 @@ function minutesIntoDay(date) {
 }
 
 function layoutOverlapColumns(segments) {
-  const sorted = [...segments].sort((a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute)
+  const sorted = [...segments].sort(
+    (a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute,
+  )
   const layouts = []
   let cluster = []
   let clusterEnd = -1
@@ -133,7 +187,11 @@ function layoutOverlapColumns(segments) {
       layouts.push({ ...segment, column, columns: 0 })
     }
     const totalColumns = columnEnds.length
-    for (let index = layouts.length - cluster.length; index < layouts.length; index += 1) {
+    for (
+      let index = layouts.length - cluster.length;
+      index < layouts.length;
+      index += 1
+    ) {
       layouts[index].columns = totalColumns
     }
     cluster = []
@@ -151,13 +209,21 @@ function layoutOverlapColumns(segments) {
 
 export function getTimedEventLayouts(events, date) {
   const dayStart = startOfDay(date)
-  const nextDay = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1)
+  const nextDay = new Date(
+    dayStart.getFullYear(),
+    dayStart.getMonth(),
+    dayStart.getDate() + 1,
+  )
   const segments = events.flatMap((event) => {
     if (isAllDayEvent(event)) return []
     const range = getEventDateRange(event)
     if (!range || range.start >= nextDay || range.end <= dayStart) return []
-    const startMinute = Math.max(0, minutesIntoDay(range.start < dayStart ? dayStart : range.start))
-    const endMinute = range.end >= nextDay ? 24 * 60 : Math.min(24 * 60, minutesIntoDay(range.end))
+    const startMinute = Math.max(
+      0,
+      minutesIntoDay(range.start < dayStart ? dayStart : range.start),
+    )
+    const endMinute =
+      range.end >= nextDay ? 24 * 60 : Math.min(24 * 60, minutesIntoDay(range.end))
     return [{ event, startMinute, endMinute: Math.max(startMinute + 15, endMinute) }]
   })
   return layoutOverlapColumns(segments)
@@ -167,13 +233,80 @@ export function formatEventTime(event, locale) {
   if (isAllDayEvent(event)) return 'All day'
   const range = getEventDateRange(event)
   if (!range) return 'Time unavailable'
-  const formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
+  const formatter = new Intl.DateTimeFormat(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
   return `${formatter.format(range.start)} – ${formatter.format(range.end)}`
 }
 
+// The same event saved in two calendars
+function isSameEvent(left, right) {
+  return (
+    left.summary === right.summary &&
+    left.start?.dateTime === right.start?.dateTime &&
+    left.end?.dateTime === right.end?.dateTime
+  )
+}
+
+// Find events at the same time
+export function findOverlaps(events, dates, now = new Date()) {
+  const keys = new Set()
+  const groups = new Map()
+  const firstDay = startOfDay(dates[0])
+  const lastDay = startOfDay(dates[dates.length - 1])
+  lastDay.setDate(lastDay.getDate() + 1)
+  const timed = events
+    .filter((event) => !isAllDayEvent(event))
+    .map((event) => ({ event, range: getEventDateRange(event) }))
+    .filter(({ range }) => range && range.start < lastDay && range.end > firstDay)
+    .sort((left, right) => left.range.start - right.range.start)
+
+  timed.forEach((first, index) => {
+    for (const second of timed.slice(index + 1)) {
+      if (second.range.start >= first.range.end) break
+      const overlapStart = new Date(Math.max(second.range.start, firstDay))
+      const overlapEnd = new Date(Math.min(first.range.end, second.range.end))
+      if (overlapEnd <= overlapStart || overlapEnd <= now) continue
+      if (isSameEvent(first.event, second.event)) continue
+      keys.add(getEventKey(first.event))
+      keys.add(getEventKey(second.event))
+
+      // Put events of the same day together
+      const day = getDateKey(overlapStart)
+      const group = groups.get(day) || {
+        date: startOfDay(overlapStart),
+        start: overlapStart,
+        events: [],
+      }
+      if (overlapStart < group.start) group.start = overlapStart
+      for (const event of [first.event, second.event])
+        if (!group.events.includes(event)) group.events.push(event)
+      groups.set(day, group)
+    }
+  })
+  const sorted = [...groups.values()].sort((left, right) => left.date - right.date)
+  return { keys, groups: sorted, days: sorted.map((group) => group.date) }
+}
+
+// Open the day at 8 AM, or up to 6 AM for early events
+export function getFirstHour(events, dates) {
+  const hours = events
+    .filter((event) => !isAllDayEvent(event))
+    .map((event) => parseEventDate(event))
+    .filter((start) => start && dates.some((date) => isSameDay(date, start)))
+    .map((start) => start.getHours())
+  return Math.max(6, Math.min(8, ...hours))
+}
+
+// How many calendar colours there are
+export const CALENDAR_COLORS = 6
+
 export function getEventColorIndex(event) {
+  if (Number.isInteger(event.colorIndex)) return event.colorIndex
   const source = `${event.calendarId || ''}:${event.connectionId || ''}`
   let hash = 0
-  for (let index = 0; index < source.length; index += 1) hash = (hash * 31 + source.charCodeAt(index)) | 0
+  for (let index = 0; index < source.length; index += 1)
+    hash = (hash * 31 + source.charCodeAt(index)) | 0
   return ((hash % 4) + 4) % 4
 }

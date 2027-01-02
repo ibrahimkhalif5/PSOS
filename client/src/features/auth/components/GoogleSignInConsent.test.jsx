@@ -19,7 +19,7 @@ describe('shared Google authentication entry point', () => {
 
   it('uses the concise Google consent description while retaining registration-specific guidance', () => {
     expect(getGoogleSignInConsentDescription()).toBe('Please confirm your age and agree to our terms to continue.')
-    expect(getGoogleSignInConsentDescription('registration')).toContain('before creating your account')
+    expect(getGoogleSignInConsentDescription('registration')).toContain('we’ll create your account')
   })
 
 })

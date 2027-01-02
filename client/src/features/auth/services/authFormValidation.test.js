@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { areRegistrationConfirmationsComplete, getLoginFieldErrors, getPasswordCharacterCount, getRegistrationFieldErrors, updateRegistrationConfirmation } from './authFormValidation'
+import { areRegistrationConfirmationsComplete, getLoginFieldErrors, getNewPasswordError, getPasswordCharacterCount, getRegistrationFieldErrors, updateRegistrationConfirmation } from './authFormValidation'
 
 const validRegistration = {
   firstName: 'Alex',
   lastName: 'Parent',
   email: 'alex@example.com',
-  password: 'parent-pass',
-  confirmPassword: 'parent-pass',
+  password: 'parent-pass1',
+  confirmPassword: 'parent-pass1',
   ageConfirmed: true,
   acceptTermsOfService: true,
   acceptPrivacyPolicy: true,
@@ -94,6 +94,18 @@ describe('authentication form validation', () => {
       password: 'Use a password between 8 and 32 characters.',
       confirmPassword: 'Your passwords do not match.',
     })
+  })
+
+  it.each([
+    ['parent-pass1', ''],
+    ['parent-pass', 'Add a number.'],
+    ['parentpass1', 'Add a special character, such as ! or ?.'],
+    ['parentpass', 'Add a number and a special character, such as ! or ?.'],
+    ['12345678!', 'Add a letter.'],
+    ['a1!', 'Use a password between 8 and 32 characters.'],
+    ['éèàùçôî1$', ''],
+  ])('applies the registration and reset password policy to %s', (password, message) => {
+    expect(getNewPasswordError(password)).toBe(message)
   })
 
   it('counts password code points consistently with the registration API', () => {

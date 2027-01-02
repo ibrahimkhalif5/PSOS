@@ -3,6 +3,8 @@ import {
   ACCOUNT_DELETION_AUTH_WINDOW_MS,
   getAccountDeletionReauthenticationNavigation,
   getAccountDeletionResumeState,
+  getMatchingAccountDeletionResumeState,
+  isDifferentDeletionAccount,
   hasRecentAuthentication,
   recordRecentAuthentication,
   requiresGoogleAccountDeletionReauthentication,
@@ -54,13 +56,14 @@ describe('account-deletion reauthentication', () => {
   it('preserves a validated deletion choice while routing to forced sign-in', () => {
     expect(getAccountDeletionReauthenticationNavigation(
       { pathname: '/parent/settings', search: '?tab=privacy', hash: '#delete' },
-      { scope: 'household', reason: 'privacy_concerns', deletionConfirmed: true },
+      { scope: 'household', reason: 'privacy_concerns', deletionConfirmed: true, userId: 'original-user' },
     )).toEqual({
       to: '/login',
       replace: true,
       state: {
         from: { pathname: '/parent/settings', search: '?tab=privacy', hash: '#delete' },
         forceReauthenticationForDeletion: true,
+        deletionUserId: 'original-user',
         accountDeletionResume: {
           scope: 'household',
           reason: 'privacy_concerns',
@@ -68,27 +71,6 @@ describe('account-deletion reauthentication', () => {
         },
       },
     })
-  })
-
-  it('preserves an Other explanation through forced sign-in', () => {
-    const navigation = getAccountDeletionReauthenticationNavigation(
-      { pathname: '/parent/settings' },
-      {
-        scope: 'account',
-        reason: 'other',
-        explanation: 'A brief explanation.',
-        deletionConfirmed: true,
-      },
-    )
-
-    expect(navigation.state.accountDeletionResume).toEqual({
-      scope: 'account',
-      reason: 'other',
-      explanation: 'A brief explanation.',
-      deletionConfirmed: true,
-    })
-    expect(getAccountDeletionResumeState(navigation.state.accountDeletionResume))
-      .toEqual(navigation.state.accountDeletionResume)
   })
 
   it('rejects invalid resume values rather than carrying arbitrary route state', () => {
@@ -123,5 +105,21 @@ describe('account-deletion reauthentication', () => {
       { code: 'GOOGLE_REAUTHENTICATION_REQUIRED' },
       'email_password',
     )).toBe(false)
+  })
+})
+
+describe('Google reauthentication account check', () => {
+  const loginState = {
+    forceReauthenticationForDeletion: true,
+    deletionUserId: 'original-user',
+    accountDeletionResume: { scope: 'account', reason: 'other', deletionConfirmed: true },
+  }
+
+  it('resumes deletion only for the account that started it', () => {
+    expect(getMatchingAccountDeletionResumeState(loginState, 'original-user')).toEqual(loginState.accountDeletionResume)
+    expect(getMatchingAccountDeletionResumeState(loginState, 'other-user')).toBeNull()
+    expect(isDifferentDeletionAccount(loginState, 'other-user')).toBe(true)
+    expect(isDifferentDeletionAccount(loginState, 'original-user')).toBe(false)
+    expect(isDifferentDeletionAccount(null, 'any-user')).toBe(false)
   })
 })

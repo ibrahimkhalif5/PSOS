@@ -49,8 +49,9 @@ export function launchOAuthPopup({
   timeoutMs = 10 * 60 * 1000,
   verifyCompletion,
   closeGraceMs = 1_200,
-  closedCompletionWaitMs = 8_000,
+  closedCompletionWaitMs = 4_000,
   verifyIntervalMs = 1_000,
+  onWindowClosed,
 }) {
   if (!allowedProviders.has(provider) || !allowedIntents.has(intent)) {
     throw new TypeError('Unsupported OAuth popup flow.')
@@ -71,7 +72,9 @@ export function launchOAuthPopup({
   let popupClosedAt
   let lastVerifyAt = 0
   let verifyPending = false
-  const result = new Promise((resolve) => { resolveResult = resolve })
+  const result = new Promise((resolve) => {
+    resolveResult = resolve
+  })
 
   const finish = (outcome) => {
     if (settled) return
@@ -97,10 +100,7 @@ export function launchOAuthPopup({
   }
 
   messageHandler = (event) => {
-    const acceptedOrigins = new Set([
-      authorizationUrl.origin,
-      window.location.origin,
-    ])
+    const acceptedOrigins = new Set([authorizationUrl.origin, window.location.origin])
     if (event.source !== popup || !acceptedOrigins.has(event.origin)) return
     acceptCompletion(event.data)
   }
@@ -138,6 +138,13 @@ export function launchOAuthPopup({
     popup,
     flowId,
     result,
+    focus() {
+      try {
+        if (!popup.closed) popup.focus()
+      } catch {
+        // The provider's page may not allow access to its window.
+      }
+    },
     cancel() {
       closePopup(popup)
       finish({ status: 'cancelled', provider, intent })
@@ -156,7 +163,10 @@ export function launchOAuthPopup({
       popupClosedAt = undefined
       return
     }
-    if (popupClosedAt === undefined) popupClosedAt = Date.now()
+    if (popupClosedAt === undefined) {
+      popupClosedAt = Date.now()
+      onWindowClosed?.()
+    }
     const closedFor = Date.now() - popupClosedAt
     if (closedFor < closeGraceMs) return
 
@@ -194,6 +204,7 @@ export function launchOAuthPopup({
     flowId,
     popup,
     result,
+    focus: handle.focus,
     cancel: handle.cancel,
   }
 }
@@ -209,7 +220,8 @@ export function parseOAuthReturn(search) {
     status !== 'failure' ||
     !allowedIntents.has(intent) ||
     (code && !safeCodePattern.test(code))
-  ) return null
+  )
+    return null
 
   return { provider, status, intent, ...(code ? { code } : {}) }
 }

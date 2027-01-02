@@ -1,5 +1,5 @@
 import { isValidVerificationTokenFormat } from './verifyEmail.js';
-import { isValidPassword } from './password.js';
+import { getPasswordValidationError } from './password.js';
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -59,9 +59,8 @@ export function validatePasswordResetCompletionInput(
   if (!isValidVerificationTokenFormat(token)) {
     errors.token = 'Must be a valid URL-safe password reset token.';
   }
-  if (!isValidPassword(body.newPassword)) {
-    errors.newPassword = 'Must be between 8 and 32 characters.';
-  }
+  const passwordError = getPasswordValidationError(body.newPassword);
+  if (passwordError) errors.newPassword = passwordError;
   if (Object.keys(errors).length > 0) return { success: false, errors };
   return { success: true, value: { token, newPassword } };
 }

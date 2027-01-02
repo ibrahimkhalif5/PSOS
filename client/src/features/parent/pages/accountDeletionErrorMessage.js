@@ -7,11 +7,11 @@ export function accountDeletionErrorMessage(error = {}) {
     case 'GOOGLE_REAUTHENTICATION_REQUIRED':
       return 'Sign in again with the same Google account to continue deleting your account.'
     case 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED':
-      return 'You still have access to a shared household. Ask the primary owner to remove you in Family settings, then return here and try again.'
+      return 'You’re still connected to a family. Ask the primary parent to remove you in My Family, then try again.'
     case 'HOUSEHOLD_OWNER_REQUIRED':
-      return 'Only the primary household owner can delete a household. Choose “Delete my account” if you do not own a household.'
+      return 'Only the primary parent can delete a family. Reload this page and try again.'
     case 'SHARED_HOUSEHOLD_DELETION_BLOCKED':
-      return 'Remove co-parent access in Family settings, then return to Account Settings and try again.'
+      return 'Another parent is still connected. Remove them in My Family, then try again.'
     case 'ACCOUNT_DELETION_RATE_LIMITED':
       return 'You’ve tried to delete your account several times. Please wait before trying again.'
     case 'VALIDATION_ERROR':
@@ -21,6 +21,6 @@ export function accountDeletionErrorMessage(error = {}) {
     case 'UNAUTHENTICATED':
       return 'Your session has ended. Sign in again, then return to Account Settings.'
     default:
-      return 'We could not delete your account right now. Please try again later. If the problem continues, contact ParentSOS support.'
+      return 'We could not delete your account right now. Please try again later. If the problem continues, contact ParentsOS support.'
   }
 }

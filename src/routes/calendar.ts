@@ -220,6 +220,7 @@ calendarRouter.get('/api/integrations/calendar/authorize', async (req, res) => {
       'connect',
       'UNAUTHENTICATED',
       401,
+      'Authentication is required.',
       popupId
     );
   }
@@ -242,6 +243,7 @@ calendarRouter.get('/api/integrations/calendar/authorize', async (req, res) => {
         'connect',
         'CALENDAR_INTEGRATION_NOT_CONFIGURED',
         503,
+        'Google Calendar integration is not configured.',
         popupId
       );
     }
@@ -252,6 +254,7 @@ calendarRouter.get('/api/integrations/calendar/authorize', async (req, res) => {
       'connect',
       'CALENDAR_AUTHORIZATION_FAILED',
       500,
+      'Calendar authorization could not be started.',
       popupId
     );
   }
@@ -271,6 +274,7 @@ calendarRouter.get(
         'write',
         'UNAUTHENTICATED',
         401,
+        'Authentication is required.',
         popupId
       );
     }
@@ -282,6 +286,7 @@ calendarRouter.get(
         'write',
         'CALENDAR_CONNECTION_NOT_FOUND',
         404,
+        'The Calendar connection could not be found.',
         popupId
       );
     }
@@ -298,6 +303,7 @@ calendarRouter.get(
           'write',
           'CALENDAR_CONNECTION_NOT_FOUND',
           404,
+          'The Calendar connection could not be found.',
           popupId
         );
       }
@@ -308,6 +314,7 @@ calendarRouter.get(
           'write',
           'CALENDAR_RECONNECT_REQUIRED',
           409,
+          'Reconnect this Google Calendar account to continue.',
           popupId
         );
       }
@@ -318,6 +325,7 @@ calendarRouter.get(
           'write',
           'CALENDAR_WRITE_ALREADY_AUTHORIZED',
           409,
+          'Google Calendar event writing is already authorized.',
           popupId
         );
       }
@@ -341,6 +349,7 @@ calendarRouter.get(
           'write',
           'CALENDAR_INTEGRATION_NOT_CONFIGURED',
           503,
+          'Google Calendar integration is not configured.',
           popupId
         );
       }
@@ -351,6 +360,7 @@ calendarRouter.get(
         'write',
         'CALENDAR_AUTHORIZATION_FAILED',
         500,
+        'Calendar write authorization could not be started.',
         popupId
       );
     }
@@ -378,6 +388,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       callbackIntent,
       'UNAUTHENTICATED',
       401,
+      'Authentication is required.',
       popupId
     );
   }
@@ -394,6 +405,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       callbackIntent,
       'INVALID_OAUTH_STATE',
       400,
+      'Google Calendar authorization could not be verified. Start again.',
       popupId
     );
   }
@@ -415,6 +427,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       callbackIntent,
       'CALENDAR_SESSION_PERSISTENCE_FAILED',
       500,
+      'Google Calendar authorization could not be completed.',
       popupId
     );
   }
@@ -432,6 +445,11 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         ? 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED'
         : providerFailure.code,
       providerFailure.statusCode,
+      providerFailure.code === 'CALENDAR_AUTHORIZATION_CANCELLED'
+        ? writeConnectionId
+          ? 'Google Calendar write authorization was cancelled.'
+          : 'Google Calendar authorization was cancelled.'
+        : 'Google Calendar authorization could not be completed.',
       popupId
     );
   }
@@ -442,6 +460,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       callbackIntent,
       'CALENDAR_AUTHORIZATION_CODE_MISSING',
       400,
+      'Google did not return an authorization code.',
       popupId
     );
   }
@@ -459,10 +478,13 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         callbackIntent,
         'CALENDAR_CONNECTION_NOT_FOUND',
         404,
+        'The Calendar connection could not be found.',
         popupId
       );
     }
-    return sendOAuthCallbackSuccess(res, 'calendar', callbackIntent, popupId);
+    return popupId
+      ? sendOAuthCallbackSuccess(res, 'calendar', callbackIntent, popupId)
+      : res.status(200).json({ data: { connection } });
   } catch (error) {
     if (error instanceof CalendarOAuthConfigurationError) {
       return sendOAuthCallbackFailure(
@@ -471,6 +493,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         callbackIntent,
         'CALENDAR_INTEGRATION_NOT_CONFIGURED',
         503,
+        'Google Calendar integration is not configured.',
         popupId
       );
     }
@@ -485,6 +508,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
         'write',
         'CALENDAR_WRITE_SCOPE_MISSING',
         403,
+        'Google did not grant event-writing permission. Start authorization again and approve the requested Calendar access.',
         popupId
       );
     }
@@ -506,6 +530,7 @@ calendarRouter.get('/api/integrations/calendar/callback', async (req, res) => {
       callbackIntent,
       failure.code,
       failure.statusCode,
+      'Google Calendar authorization could not be completed.',
       popupId
     );
 

@@ -21,7 +21,7 @@ describe('safe contextual navigation', () => {
 
   it('uses the sidebar destination names in contextual back labels', () => {
     expect(getContextualBackLabel({ pathname: '/parent/calendar' })).toBe('Back to My Calendar')
-    expect(getContextualBackLabel({ pathname: '/parent/actions' })).toBe('Back to Shared Tasks')
+    expect(getContextualBackLabel({ pathname: '/parent/actions' })).toBe('Back to Action Centre')
     expect(getContextualBackLabel({ pathname: '/parent/family' })).toBe('Back to My Family')
     expect(getContextualBackLabel({ pathname: '/parent/ai-analysis' })).toBe('Back to AI Analysis')
   })

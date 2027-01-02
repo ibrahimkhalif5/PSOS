@@ -1,3 +1,4 @@
+// Shows the result after Google connects
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { showError, showWarning } from '../components/ui/notifications/toastService'
@@ -18,11 +19,14 @@ export function OAuthCallbackResultHandler() {
     for (const key of ['oauthProvider', 'oauthStatus', 'oauthIntent', 'oauthCode']) {
       remaining.delete(key)
     }
-    navigate({
-      pathname: location.pathname,
-      search: remaining.size ? `?${remaining}` : '',
-      hash: location.hash,
-    }, { replace: true })
+    navigate(
+      {
+        pathname: location.pathname,
+        search: remaining.size ? `?${remaining}` : '',
+        hash: location.hash,
+      },
+      { replace: true },
+    )
 
     const message = getOAuthCallbackFailureMessage(result.provider, {
       code: result.code,

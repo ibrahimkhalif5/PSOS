@@ -56,7 +56,7 @@ describe('authenticated legal policy dialog', () => {
 
   it.each([
     ['privacy', 'Privacy Policy'],
-    ['terms', 'Terms of Service'],
+    ['terms', 'Terms of Use'],
   ])('renders %s launch controls as non-navigating dialog buttons', (policyType, label) => {
     const onOpen = vi.fn()
     const trigger = { focus: vi.fn() }

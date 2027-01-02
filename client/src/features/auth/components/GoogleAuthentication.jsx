@@ -1,3 +1,4 @@
+// Sign in with Google
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { GoogleSignInButton } from './GoogleSignInButton'
@@ -7,8 +8,15 @@ import {
   getGoogleAuthenticationErrorMessage,
 } from '../services/googleAuthenticationService'
 import { getPostLoginNavigation } from '../services/authNavigation'
-import { getAccountDeletionResumeState, recordRecentAuthentication } from '../../parent/services/accountDeletionReauthentication'
-import { showLoading, updateToast } from '../../../components/ui/notifications/toastService'
+import {
+  getMatchingAccountDeletionResumeState,
+  isDifferentDeletionAccount,
+  recordRecentAuthentication,
+} from '../../parent/services/accountDeletionReauthentication'
+import {
+  showLoading,
+  updateToast,
+} from '../../../components/ui/notifications/toastService'
 
 export function GoogleAuthentication({ disabled = false, onBusyChange }) {
   const location = useLocation()
@@ -37,15 +45,31 @@ export function GoogleAuthentication({ disabled = false, onBusyChange }) {
 
     const authenticatedAt = Date.now()
     recordRecentAuthentication(authenticatedAt)
-    updateToast(
-      toastId,
-      'success',
-      result.isNewUser ? 'Account Created' : 'Google Sign-In Successful',
-      result.isNewUser ? 'Your verified Google account is ready.' : 'Welcome back to ParentSOS.',
+    const deletionAccountChanged = isDifferentDeletionAccount(
+      location.state,
+      result.user?.id,
     )
+    if (deletionAccountChanged) {
+      updateToast(
+        toastId,
+        'warning',
+        'Account Changed',
+        'Sign in with the original Google account to continue deletion.',
+      )
+    } else {
+      updateToast(
+        toastId,
+        'success',
+        result.isNewUser ? 'Account Created' : 'Google Sign-In Successful',
+        result.isNewUser
+          ? 'Your verified Google account is ready.'
+          : 'Welcome back to ParentsOS.',
+      )
+    }
 
-    const resumeAccountDeletion = getAccountDeletionResumeState(
-      location.state?.accountDeletionResume,
+    const resumeAccountDeletion = getMatchingAccountDeletionResumeState(
+      location.state,
+      result.user?.id,
     )
     const navigation = getPostLoginNavigation(
       location.state?.from,
@@ -64,7 +88,7 @@ export function GoogleAuthentication({ disabled = false, onBusyChange }) {
     setError('')
     const toastId = showLoading(
       consentAccepted ? 'Creating your account…' : 'Signing in with Google…',
-      'Verifying your Google account with ParentSOS.',
+      'Verifying your Google account with ParentsOS.',
     )
 
     try {
@@ -81,15 +105,21 @@ export function GoogleAuthentication({ disabled = false, onBusyChange }) {
       if (result.status === 'consent-required' && !consentAccepted) {
         pendingCredential.current = credential
         setConsentOpen(true)
-        updateToast(toastId, 'warning', 'Consent Required', 'Review the age and policy confirmations to continue.')
+        updateToast(
+          toastId,
+          'warning',
+          'Consent Required',
+          'Review the age and policy confirmations to continue.',
+        )
         return
       }
 
       pendingCredential.current = ''
       setConsentOpen(false)
-      const message = result.status === 'consent-required'
-        ? 'ParentSOS could not confirm the required consent. Please try Google again.'
-        : getGoogleAuthenticationErrorMessage(result.status)
+      const message =
+        result.status === 'consent-required'
+          ? 'ParentsOS could not confirm the required consent. Please try Google again.'
+          : getGoogleAuthenticationErrorMessage(result.status)
       setError(message)
       updateToast(toastId, 'error', 'Google Sign-In Failed', message)
     } finally {
@@ -114,21 +144,32 @@ export function GoogleAuthentication({ disabled = false, onBusyChange }) {
     }
   }
 
-  return <section className="google-authentication" aria-busy={busy}>
-    <GoogleSignInButton
-      onCredential={(credential) => { void submitCredential(credential) }}
-      onError={(message) => setError(message)}
-      disabled={busy || disabled}
-    />
-    {error && <p className="parent-form-message is-error" role="alert">{error}</p>}
-    {busy && <p className="parent-form-message" role="status">Signing in with Google…</p>}
-    {consentOpen && <GoogleSignInConsentDialog
-      open={consentOpen}
-      onOpenChange={handleConsentOpenChange}
-      mode="registration"
-      submitText="Agree and continue with Google"
-      onAccept={handleConsentAccepted}
-      busy={busy || disabled}
-    />}
-  </section>
+  return (
+    <section className="google-authentication" aria-busy={busy}>
+      <GoogleSignInButton
+        onCredential={(credential) => {
+          void submitCredential(credential)
+        }}
+        onError={(message) => setError(message)}
+        disabled={busy || disabled}
+      />
+      {error && (
+        <p className="parent-form-message is-error" role="alert">
+          {error}
+        </p>
+      )}
+      {busy && (
+        <p className="parent-form-message" role="status">Signing in with Google…</p>
+      )}
+      {consentOpen && (
+        <GoogleSignInConsentDialog
+          open={consentOpen}
+          onOpenChange={handleConsentOpenChange}
+          withGoogle
+          onAccept={handleConsentAccepted}
+          busy={busy || disabled}
+        />
+      )}
+    </section>
+  )
 }

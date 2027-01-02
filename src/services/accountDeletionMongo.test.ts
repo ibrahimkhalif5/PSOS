@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongoose, { Types, type ClientSession } from 'mongoose';
 
 const mocks = vi.hoisted(() => ({
+  StorageObjectModel: { updateMany: vi.fn() },
   CalendarConnectionModel: { deleteMany: vi.fn() },
-  AccountDeletionFeedbackModel: { create: vi.fn() },
   EmailVerificationTokenModel: { deleteMany: vi.fn() },
   FamilyMemberModel: { deleteMany: vi.fn() },
   GmailConnectionModel: { deleteMany: vi.fn() },
@@ -11,15 +11,13 @@ const mocks = vi.hoisted(() => ({
   HouseholdMembershipModel: { deleteMany: vi.fn() },
   HouseholdModel: { deleteOne: vi.fn() },
   PasswordResetTokenModel: { deleteMany: vi.fn() },
+  SourceModel: { deleteMany: vi.fn() },
   SummaryPreferencesModel: { deleteMany: vi.fn() },
   UserModel: { deleteOne: vi.fn() }
 }));
 
 vi.mock('../models/CalendarConnection.js', () => ({
   CalendarConnectionModel: mocks.CalendarConnectionModel
-}));
-vi.mock('../models/AccountDeletionFeedback.js', () => ({
-  AccountDeletionFeedbackModel: mocks.AccountDeletionFeedbackModel
 }));
 vi.mock('../models/EmailVerificationToken.js', () => ({
   EmailVerificationTokenModel: mocks.EmailVerificationTokenModel
@@ -45,6 +43,8 @@ vi.mock('../models/PasswordResetToken.js', () => ({
 vi.mock('../models/SummaryPreferences.js', () => ({
   SummaryPreferencesModel: mocks.SummaryPreferencesModel
 }));
+vi.mock('../models/Source.js', () => ({ SourceModel: mocks.SourceModel }));
+vi.mock('../models/StorageObject.js', () => ({ StorageObjectModel: mocks.StorageObjectModel }));
 vi.mock('../models/User.js', () => ({
   UserModel: mocks.UserModel
 }));
@@ -78,8 +78,8 @@ describe('account deletion Mongo operations', () => {
     mocks.HouseholdMembershipModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.HouseholdInvitationModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.FamilyMemberModel.deleteMany.mockReturnValue(deletionQuery());
+    mocks.SourceModel.deleteMany.mockReturnValue(deletionQuery());
     mocks.HouseholdModel.deleteOne.mockReturnValue(deletionQuery());
-    mocks.AccountDeletionFeedbackModel.create.mockResolvedValue([]);
     sessionDeleteMany.mockReset();
     sessionDeleteMany.mockResolvedValue({ deletedCount: 1 });
     vi.spyOn(mongoose.connection, 'collection').mockReturnValue({
@@ -142,28 +142,22 @@ describe('account deletion Mongo operations', () => {
     ).toBe(false);
   });
 
-  it('stores deletion feedback in the same transaction', async () => {
-    const operations = createMongoOperations(session);
-    const feedback = {
-      scope: 'account' as const,
-      reason: 'other' as const,
-      explanation: 'A brief explanation.',
-      submittedAt: new Date('2026-12-18T12:00:00.000Z')
-    };
-
-    await operations.saveDeletionFeedback(feedback);
-
-    expect(mocks.AccountDeletionFeedbackModel.create).toHaveBeenCalledWith(
-      [feedback],
-      { session }
-    );
-  });
-
-  it('removes only household-owned members, invitations, memberships, and the household', async () => {
+  it('includes only the deleted household’s sources in the same transaction', async () => {
     const operations = createMongoOperations(session);
 
     await operations.deleteOwnedHousehold(householdId, userId);
 
+    expect(mocks.StorageObjectModel.updateMany).toHaveBeenCalledWith(
+      { householdId, state: 'pending' }, { $set: { state: 'cleanup' } }, { session }
+    );
+    expect(mocks.StorageObjectModel.updateMany).toHaveBeenCalledWith(
+      { householdId, state: { $in: ['attached', 'staged'] } },
+      { $set: { state: 'cleanup', dueAt: expect.any(Date) } }, { session }
+    );
+    expect(mocks.SourceModel.deleteMany).toHaveBeenCalledWith(
+      { householdId },
+      { session }
+    );
     expect(mocks.FamilyMemberModel.deleteMany).toHaveBeenCalledWith(
       { householdId },
       { session }
@@ -180,6 +174,23 @@ describe('account deletion Mongo operations', () => {
       { _id: householdId, ownerUserId: userId },
       { session }
     );
+  });
+
+  it('propagates source cleanup failure to abort the deletion transaction', async () => {
+    mocks.SourceModel.deleteMany.mockReturnValue({
+      exec: vi.fn().mockRejectedValue(new Error('Source cleanup failed'))
+    });
+    await expect(createMongoOperations(session).deleteOwnedHousehold(householdId, userId))
+      .rejects.toThrow('Source cleanup failed');
+    expect(mocks.HouseholdModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('aborts before removing sources when durable cleanup cannot be recorded', async () => {
+    mocks.StorageObjectModel.updateMany.mockRejectedValueOnce(new Error('Queue unavailable'));
+    await expect(createMongoOperations(session).deleteOwnedHousehold(householdId, userId))
+      .rejects.toThrow('Queue unavailable');
+    expect(mocks.SourceModel.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.HouseholdModel.deleteOne).not.toHaveBeenCalled();
   });
 
   it('does not remove related records if the user was already deleted', async () => {

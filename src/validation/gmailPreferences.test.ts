@@ -93,3 +93,19 @@ describe('Gmail preference validation', () => {
     ).toBe(false);
   });
 });
+
+describe('blocked Gmail sources', () => {
+  const base = { senderEmails: ['school@example.test'], labelIds: ['Label_1'] };
+  it('normalizes optional blocks independently and supports explicit clearing', () => {
+    expect(validateGmailPreferencesInput({
+      ...base, blockedSenderEmails: [' X@example.test ', 'x@example.test'], blockedLabelIds: []
+    })).toEqual({ success: true, value: { ...base, blockedSenderEmails: ['x@example.test'], blockedLabelIds: [] } });
+  });
+  it('rejects overlapping, ambiguous or invalid selections', () => {
+    for (const change of [
+      { blockedSenderEmails: ['SCHOOL@example.test'] }, { blockedLabelIds: ['Label_1'] },
+      { blockedSenderEmails: null }, { blockedLabelIds: ['../bad'] }, { senderEmails: ['user@a.test,user@b.test'] },
+      { blockedSenderEmails: ['<a@b.test>'] }, { blockedLabelIds: Array(101).fill('Label_2') }
+    ]) expect(validateGmailPreferencesInput({ ...base, ...change }).success).toBe(false);
+  });
+});

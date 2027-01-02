@@ -3,14 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { AccountDeletionInlineError } from '../components/AccountDeletionInlineError'
+import { AccountDeletionOptions } from '../components/AccountDeletionOptions'
 import { AccountDeletionPasswordField } from '../components/AccountDeletionPasswordField'
+import { DeletionReasonDetails } from '../components/DeletionReasonDetails'
+import { ChangePasswordCard } from '../components/ChangePasswordCard'
 import AccountSettingsPage from './AccountSettingsPage'
 import { getAccountDeletionConfirmationCopy } from './accountDeletionConfirmationCopy'
+import { getAccountDeletionSituation } from './accountDeletionSituation'
 import {
   buildAccountDeletionRequest,
-  changeAccountDeletionReason,
   getAccountDeletionCurrentPasswordError,
-  getAccountDeletionExplanationError,
 } from './accountDeletionForm'
 import { accountDeletionErrorMessage } from './accountDeletionErrorMessage'
 
@@ -22,10 +24,14 @@ function renderPage(state) {
   ))
 }
 
+function renderOptions(kind, choice = 'account') {
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(AccountDeletionOptions, { kind, choice, onChoose: () => {}, familyName: 'The Rivera Family' })))
+}
+
 describe('account settings deletion controls', () => {
   it('offers Privacy Policy and Terms of Use as in-app dialog triggers', () => {
     const markup = renderPage()
-    const policyControls = markup.slice(markup.indexOf('class="settings-privacy-policy"'), markup.indexOf('</p>', markup.indexOf('class="settings-privacy-policy"')))
+    const policyControls = markup.slice(markup.indexOf('class="settings-policy-links"'), markup.indexOf('</div>', markup.indexOf('class="settings-policy-links"')))
 
     expect(policyControls).toContain('Read the current Privacy Policy')
     expect(policyControls).toContain('Terms of Use')
@@ -34,96 +40,55 @@ describe('account settings deletion controls', () => {
     expect(policyControls).not.toContain('href="/terms-of-service"')
   })
 
-  it('describes personal account deletion and the co-parent removal prerequisite accurately', () => {
-    const copy = getAccountDeletionConfirmationCopy('account')
+  it('describes each kind of deletion in the last confirmation', () => {
+    const account = getAccountDeletionConfirmationCopy('account')
+    expect(account.title).toBe('Delete your account?')
+    expect(account.description).not.toMatch(/family/i)
+    expect(account.description).toContain('can’t be undone')
 
-    expect(copy.title).toBe('Delete your account?')
-    expect(copy.description).toBe('Your personal ParentSOS account and associated personal records will be deleted. If you own a household, its family records will also be deleted after co-parent access is removed. If you are connected to a family as a co-parent, ask the household owner to remove your access in My Family settings before proceeding. Your deletion will not affect the other parent\'s separate ParentSOS account.')
-    expect(copy.description).not.toMatch(/backups|Google data|deletion feedback/i)
+    const family = getAccountDeletionConfirmationCopy('household')
+    expect(family.title).toBe('Delete your account and family?')
+    expect(family.description).toContain('your family and everyone you added to it')
+    expect(family.description).toContain('can’t be undone')
   })
 
-  it('describes household deletion and preserves the other parent’s independent account', () => {
-    const copy = getAccountDeletionConfirmationCopy('household')
-
-    expect(copy.title).toBe('Delete your account and household?')
-    expect(copy.description).toBe('Your ParentsOS account, household, and associated family records will be deleted. Disconnect co-parent account before proceeding. The other parent\'s separate account will not be affected.')
-    expect(copy.description).not.toMatch(/backups|Google data|deletion feedback/i)
-  })
-
-  it('keeps deletion fields inside a closed account-management dialog', () => {
+  it('keeps deletion inside a closed dialog and hides the form until the family details are known', () => {
     const markup = renderPage()
     const dialogStart = markup.indexOf('<dialog')
-    const dialogMarkup = markup.slice(dialogStart)
 
     expect(markup).toContain('Manage Your Account')
-    expect(dialogStart).toBeGreaterThan(markup.indexOf('account-management-trigger'))
-    expect(markup.slice(0, dialogStart)).not.toContain('Reason for leaving')
+    expect(dialogStart).toBeGreaterThan(markup.indexOf('account-management-title'))
     expect(markup.slice(dialogStart, markup.indexOf('>', dialogStart))).not.toContain(' open')
-    expect(dialogMarkup).toContain('Delete my account</strong>')
-    expect(dialogMarkup).toContain('Delete my account and household')
-    expect(dialogMarkup).toContain('Reason for leaving')
-    expect(dialogMarkup).toContain('privacy_concerns')
-    expect(dialogMarkup).not.toContain('Current password')
-    expect(dialogMarkup).toContain('I understand I can’t restore my account from ParentsOS.')
+    expect(markup.slice(dialogStart)).toContain('Checking your family details…')
+    expect(markup).not.toContain('Why are you leaving?')
   })
 
-  it('shows the required explanation field for Other and hides it for other reasons', () => {
-    const otherMarkup = renderPage({
-      resumeAccountDeletion: {
-        scope: 'account',
-        reason: 'other',
-        explanation: '',
-      },
-    })
-    const otherReasonMarkup = otherMarkup.slice(otherMarkup.indexOf('<dialog'))
-    expect(otherReasonMarkup).toContain('Please tell us why you&#x27;re leaving')
-    expect(otherReasonMarkup).toContain('placeholder="Briefly explain your reason. Do not include sensitive details."')
-    expect(otherReasonMarkup).toContain('required=""')
-    expect(otherReasonMarkup).toContain('maxLength="2000"')
-
-    const otherReasonHiddenMarkup = renderPage({
-      resumeAccountDeletion: {
-        scope: 'account',
-        reason: 'privacy_concerns',
-      },
-    })
-    expect(otherReasonHiddenMarkup).not.toContain('Briefly explain your reason.')
+  it('decides what can be deleted from the person’s place in the family', () => {
+    const coParent = (membershipStatus) => ({ membershipStatus })
+    expect(getAccountDeletionSituation({ role: null, coParent: null })).toEqual({ kind: 'no-family', scope: 'account' })
+    expect(getAccountDeletionSituation({ role: 'coparent', coParent: coParent('accepted') })).toEqual({ kind: 'coparent', scope: null })
+    expect(getAccountDeletionSituation({ role: 'owner', coParent: coParent('accepted') })).toEqual({ kind: 'shared-owner', scope: null })
+    expect(getAccountDeletionSituation({ role: 'owner', coParent: coParent('not_joined') })).toEqual({ kind: 'owner', scope: 'household' })
+    expect(getAccountDeletionSituation({ role: 'owner', coParent: coParent('removed') })).toEqual({ kind: 'owner', scope: 'household' })
   })
 
-  it('validates, clears, restores, and submits an Other explanation', () => {
-    const otherSelection = changeAccountDeletionReason(
-      { reason: 'privacy_concerns', explanation: '' },
-      'other',
-    )
-    expect(otherSelection).toEqual({ reason: 'other', explanation: '' })
-    expect(getAccountDeletionExplanationError('other', '  ')).toBe(
-      'Please tell us why you’re leaving before continuing.',
-    )
-    expect(getAccountDeletionExplanationError('other', 'A reason')).toBe('')
+  it('never offers deletion when the family details are missing', () => {
+    expect(getAccountDeletionSituation(null).scope).toBeNull()
+    expect(getAccountDeletionSituation({ role: 'owner' }).scope).toBeNull()
+    expect(renderOptions('unknown')).toContain('We couldn’t check your family details')
+  })
 
-    const changedReason = changeAccountDeletionReason({
-      reason: 'other',
-      explanation: 'I have a different reason.',
-    }, 'technical_issues')
-    expect(changedReason).toEqual({ reason: 'technical_issues', explanation: '' })
-    expect(changeAccountDeletionReason(changedReason, 'other')).toEqual({
-      reason: 'other',
-      explanation: '',
-    })
+  it('offers a box to type in only when the reason is Other', () => {
+    const render = (reason) => renderToStaticMarkup(createElement(DeletionReasonDetails, { reason, value: 'Moving', onChange: () => {} }))
+    expect(render('other')).toContain('Tell us why (optional)')
+    expect(render('other')).toContain('6 of 500')
+    expect(render('privacy_concerns')).toBe('')
+    expect(render('')).toBe('')
+  })
 
-    expect(buildAccountDeletionRequest({
-      confirmDeletion: true,
-      scope: 'account',
-      reason: 'other',
-      explanation: '  A brief explanation.  ',
-      currentPassword: 'current-password',
-    })).toEqual({
-      confirmDeletion: true,
-      scope: 'account',
-      reason: 'other',
-      explanation: 'A brief explanation.',
-      currentPassword: 'current-password',
-    })
+  it('submits the Other reason using the existing API contract', () => {
+    const input = { confirmDeletion: true, scope: 'account', reason: 'other' }
+    expect(buildAccountDeletionRequest(input)).toEqual(input)
   })
 
   it('requires a current password for email/password account deletion', () => {
@@ -137,15 +102,28 @@ describe('account settings deletion controls', () => {
     expect(getAccountDeletionCurrentPasswordError('google', '')).toBe('')
   })
 
-  it('explains household requirements in plain language', () => {
-    const markup = renderPage()
+  it('always shows both options and lets the person pick either one', () => {
+    for (const kind of ['no-family', 'owner', 'coparent', 'shared-owner']) {
+      for (const choice of ['account', 'household']) {
+        const markup = renderOptions(kind, choice)
+        expect(markup).toContain('<strong>Delete my account</strong>')
+        expect(markup).toContain('<strong>Delete my account and family</strong>')
+        expect(markup).not.toContain('disabled')
+        expect(markup.match(/checked=""/g)).toHaveLength(1)
+      }
+    }
+  })
 
-    expect(markup).toContain('If you have co-parent access, ask the primary owner to remove you in Family settings.')
-    expect(markup).toContain('If you own the household, remove the co-parent there first.')
-    expect(markup).toContain('Remove all co-parent access in Family settings before continuing.')
-    expect(markup).not.toContain('request. Your choice is reviewed')
-    expect(markup).not.toContain('permanent and cannot be undone')
-    expect(markup).toContain('I understand I can’t restore my account from ParentsOS.')
+  it('says what to do first when the picked option is not allowed yet', () => {
+    expect(renderOptions('no-family', 'account')).not.toContain('delete-lock')
+    expect(renderOptions('no-family', 'household')).toContain('You don’t have a family to delete.')
+    expect(renderOptions('owner', 'household')).not.toContain('delete-lock')
+    expect(renderOptions('owner', 'account')).toContain('because you’re the only parent in <b>The Rivera Family</b>. To leave, choose <b>Delete my account and family</b>.')
+    expect(renderOptions('coparent', 'account')).toContain('Ask the primary parent to remove you from the family first.')
+    expect(renderOptions('coparent', 'household')).toContain('Only the primary parent can do that.')
+    expect(renderOptions('shared-owner', 'account')).toContain('because you’re the primary parent of <b>The Rivera Family</b>.')
+    expect(renderOptions('shared-owner', 'household')).toContain('because another parent is connected. Remove them in <b>My Family</b> first.')
+    expect(renderOptions('shared-owner', 'household')).toContain('href="/parent/family"')
   })
 
   it('distinguishes deletion errors by the backend error code', () => {
@@ -167,19 +145,19 @@ describe('account settings deletion controls', () => {
       code: 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED',
       message: 'Leave the shared household or contact its owner before deleting this account.',
     })
-    expect(coparentMessage).toBe('You still have access to a shared household. Ask the primary owner to remove you in Family settings, then return here and try again.')
+    expect(coparentMessage).toBe('You’re still connected to a family. Ask the primary parent to remove you in My Family, then try again.')
 
     const ownerMessage = accountDeletionErrorMessage({
       code: 'HOUSEHOLD_OWNER_REQUIRED',
       message: 'Only the primary household owner may request household deletion.',
     })
-    expect(ownerMessage).toBe('Only the primary household owner can delete a household. Choose “Delete my account” if you do not own a household.')
+    expect(ownerMessage).toBe('Only the primary parent can delete a family. Reload this page and try again.')
 
     const sharedHouseholdMessage = accountDeletionErrorMessage({
       code: 'SHARED_HOUSEHOLD_DELETION_BLOCKED',
       message: 'This account owns a household with another adult. Shared-household deletion is not supported.',
     })
-    expect(sharedHouseholdMessage).toBe('Remove co-parent access in Family settings, then return to Account Settings and try again.')
+    expect(sharedHouseholdMessage).toBe('Another parent is still connected. Remove them in My Family, then try again.')
 
     expect(accountDeletionErrorMessage({
       code: 'ACCOUNT_DELETION_RATE_LIMITED',
@@ -191,7 +169,7 @@ describe('account settings deletion controls', () => {
     expect(accountDeletionErrorMessage({
       code: 'ACCOUNT_DELETION_FAILED',
       message: 'MongoServerError: transaction aborted at internal/db.js:54',
-    })).toBe('We could not delete your account right now. Please try again later. If the problem continues, contact ParentSOS support.')
+    })).toBe('We could not delete your account right now. Please try again later. If the problem continues, contact ParentsOS support.')
   })
 
   it('maps form and session errors to clear user-facing next steps', () => {
@@ -210,11 +188,10 @@ describe('account settings deletion controls', () => {
       household: { name: 'The Rivera Family' },
     }))
 
-    expect(markup).toContain('Unable to delete your account')
+    expect(markup).toContain('You can’t delete your account yet')
     expect(markup).toContain('The Rivera Family')
     expect(markup).not.toContain('name isn’t available')
-    expect(markup).toContain('Ask the primary owner to remove your access in Family settings')
-    expect(markup).toContain('return to Account Settings and try again')
+    expect(markup).toContain('Ask the primary parent to remove you in My Family, then try again.')
   })
 
   it('keeps recent-authentication errors separate from membership errors', () => {
@@ -224,7 +201,7 @@ describe('account settings deletion controls', () => {
     }))
 
     expect(markup).toContain('Enter your current password to confirm deletion.')
-    expect(markup).not.toContain('Unable to delete your account')
+    expect(markup).not.toContain('You can’t delete your account yet')
     expect(markup).not.toContain('shared household')
   })
 
@@ -242,5 +219,25 @@ describe('account settings deletion controls', () => {
     expect(passwordMarkup).toContain('Current password')
     expect(passwordMarkup).toContain('autoComplete="current-password"')
     expect(passwordMarkup).toContain('required=""')
+  })
+})
+
+describe('changing a password while signed in', () => {
+  const render = (props) => renderToStaticMarkup(createElement(ChangePasswordCard, { email: 'alex@example.com', ...props }))
+
+  it('stays on the page instead of sending the person to the forgot-password page', () => {
+    const markup = render({ registrationMethod: 'email_password' })
+    expect(markup).toContain('>Change password</button>')
+    expect(markup).not.toContain('disabled')
+    expect(renderPage()).not.toContain('forgot-password')
+    expect(renderPage()).not.toContain('Request password reset')
+  })
+
+  it('is not shown to people who sign in with Google', () => {
+    expect(render({ registrationMethod: 'google' })).toBe('')
+  })
+
+  it('stays hidden until the sign-in method is known', () => {
+    expect(render({ registrationMethod: '' })).toBe('')
   })
 })

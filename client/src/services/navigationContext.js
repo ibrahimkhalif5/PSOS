@@ -16,11 +16,15 @@ export function getSafeInternalLocation(candidate, fallback = fallbackLocation) 
       rawPath.startsWith('//') ||
       rawPath.includes('\\') ||
       hasControlCharacters(rawPath)
-    ) return null
+    )
+      return null
 
-    const search = typeof value === 'object' && typeof value.search === 'string' ? value.search : ''
-    const hash = typeof value === 'object' && typeof value.hash === 'string' ? value.hash : ''
-    if ((search && !search.startsWith('?')) || (hash && !hash.startsWith('#'))) return null
+    const search =
+      typeof value === 'object' && typeof value.search === 'string' ? value.search : ''
+    const hash =
+      typeof value === 'object' && typeof value.hash === 'string' ? value.hash : ''
+    if ((search && !search.startsWith('?')) || (hash && !hash.startsWith('#')))
+      return null
     if (hasControlCharacters(search + hash)) return null
 
     try {
@@ -49,6 +53,7 @@ export function getContextualBackLabel(location, fallback = '/') {
   const knownLabels = {
     '/': 'Home',
     '/about': 'About Us',
+    '/questions': 'Questions',
     '/register': 'Registration',
     '/login': 'Sign In',
     '/forgot-password': 'Sign In',
@@ -56,14 +61,15 @@ export function getContextualBackLabel(location, fallback = '/') {
     '/parent': 'Home',
     '/parent/dashboard': 'Home',
     '/parent/calendar': 'My Calendar',
-    '/parent/actions': 'Shared Tasks',
+    '/parent/actions': 'Action Centre',
     '/parent/family': 'My Family',
     '/parent/accounts': 'Connected Accounts',
-    '/parent/documents': 'Documents & Forms',
+    '/parent/sources': 'Sources',
     '/parent/ai-analysis': 'AI Analysis',
     '/parent/preferences': 'Preferences',
     '/parent/settings': 'Account Settings',
   }
-  const label = knownLabels[pathname] || (pathname.startsWith('/parent/') ? 'Dashboard' : 'Home')
+  const label =
+    knownLabels[pathname] || (pathname.startsWith('/parent/') ? 'Dashboard' : 'Home')
   return `Back to ${label}`
 }

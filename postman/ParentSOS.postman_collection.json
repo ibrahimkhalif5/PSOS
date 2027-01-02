@@ -1638,6 +1638,144 @@
           ]
         },
         {
+          "name": "KAN-80 - Password Validation",
+          "description": "Use an isolated development database. Run the two negative requests first. Register a fresh disposable inbox address as kan80TestEmail, verify its email, request a reset link, then supply its token as kan80ResetToken in a private environment.",
+          "item": [
+            {
+              "name": "Reject registration password with whitespace only for special character",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reports the missing special character', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+                      "  pm.expect(error.details.password).to.eql('Must include at least one special character.');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Password Policy Test\",\n  \"email\": \"kan80-policy-negative@example.test\",\n  \"password\": \"abcdef1 \",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Reject reset password with whitespace only for special character",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reports the missing special character', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+                      "  pm.expect(error.details.newPassword).to.eql('Must include at least one special character.');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\n  \"newPassword\": \"abcdef1 \"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/reset-password"
+              }
+            },
+            {
+              "name": "Register with a compliant eight-character lowercase password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Creates the disposable account pending verification', function () {",
+                      "  pm.response.to.have.status(201);",
+                      "  const user = pm.response.json().data.user;",
+                      "  pm.expect(user.email).to.eql(pm.environment.get('kan80TestEmail').trim().toLowerCase());",
+                      "  pm.expect(user.emailVerified).to.eql(false);",
+                      "  pm.expect(user).not.to.have.property('passwordHash');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Password Policy Test\",\n  \"email\": \"{{kan80TestEmail}}\",\n  \"password\": \"abcdef1!\",\n  \"ageConfirmed\": true,\n  \"acceptTermsOfService\": true,\n  \"acceptPrivacyPolicy\": true\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/register"
+              }
+            },
+            {
+              "name": "Complete reset with a compliant eight-character lowercase password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Changes the disposable account password', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().message).to.eql('Password has been reset successfully.');",
+                      "  pm.expect(pm.response.text()).not.to.include(pm.environment.get('kan80ResetToken'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"{{kan80ResetToken}}\",\n  \"newPassword\": \"uvwxyz2?\"\n}"
+                },
+                "url": "{{baseUrl}}/api/auth/reset-password"
+              }
+            }
+          ]
+        },
+        {
           "name": "Google Sign-In",
           "item": [
             {
@@ -2619,6 +2757,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.collectionVariables.unset('gmailConnectionId');",
+                  "pm.collectionVariables.unset('gmailMonitoringConnectionId');",
+                  "pm.collectionVariables.unset('gmailWorkerTestAccount');",
+                  "pm.collectionVariables.unset('gmailWorkerTestLabelId');",
+                  "pm.collectionVariables.unset('gmailMonitoringRevision');",
+                  "pm.collectionVariables.unset('gmailMonitoringPolicyVersion');",
                   "pm.test('Returns Gmail connections for the signed-in user', function () {",
                   "  pm.response.to.have.status(200);",
                   "  const connections = pm.response.json().data.connections;",
@@ -2630,8 +2774,13 @@
                   "    pm.expect(connection).not.to.have.property('encryptedAccessToken');",
                   "    pm.expect(connection).not.to.have.property('encryptedRefreshToken');",
                   "  });",
-                  "  if (connections.length > 0) {",
-                  "    pm.collectionVariables.set('gmailConnectionId', connections[0].id);",
+                  "  const mailbox = (pm.variables.get('gmailTestMailbox') || '').trim().toLowerCase();",
+                  "  const selected = mailbox ? connections.filter(c => c.email.toLowerCase() === mailbox) : connections;",
+                  "  if (selected.length === 1) {",
+                  "    pm.collectionVariables.set('gmailConnectionId', selected[0].id);",
+                  "    if (mailbox) pm.collectionVariables.set('gmailMonitoringConnectionId', selected[0].id);",
+                  "  } else if (connections.length || mailbox) {",
+                  "    throw Error('Set gmailTestMailbox locally to one exact test mailbox, then list connections again.');",
                   "  }",
                   "});"
                 ]
@@ -2944,6 +3093,2200 @@
               }
             ],
             "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-83 - Gmail monitoring (manual disposable account)",
+      "description": "Send individually using a dedicated, empty test connection. Set gmailTestMailbox locally and list connections to select the intended test mailbox. Review the exact scope before approving. No messages are retrieved by these requests.",
+      "item": [
+        {
+          "name": "Save synthetic approved and blocked senders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Save synthetic approved and blocked senders', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const result = pm.response.json().data.preferences;",
+                  "  pm.expect(result.senderEmails).to.eql(['office@school.example']);",
+                  "  pm.expect(result.blockedSenderEmails).to.eql(['blocked@school.example']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/preferences",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [\n    \"office@school.example\"\n  ],\n  \"labelIds\": [],\n  \"blockedSenderEmails\": [\n    \"blocked@school.example\"\n  ],\n  \"blockedLabelIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Review disabled monitoring and scope",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Review disabled monitoring and scope', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const result = pm.response.json().data.monitoring;",
+                  "  pm.expect(result.enabled).to.eql(false);",
+                  "  pm.expect(result.scope).to.eql({senderEmails: ['office@school.example'], labelIds: [], blockedSenderEmails: ['blocked@school.example'], blockedLabelIds: []});",
+                  "  pm.collectionVariables.set('gmailMonitoringRevision', result.revision);",
+                  "  pm.collectionVariables.set('gmailMonitoringPolicyVersion', result.policyVersion);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/monitoring"
+          }
+        },
+        {
+          "name": "Approve reviewed test scope manually",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Approve reviewed test scope manually', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const result = pm.response.json().data.monitoring;",
+                  "  pm.expect(result.enabled).to.eql(true);",
+                  "  pm.expect(result.approvedAt).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/monitoring",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"monitoringApproved\": true,\n  \"revision\": {{gmailMonitoringRevision}},\n  \"policyVersion\": \"{{gmailMonitoringPolicyVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Disable monitoring",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Disable monitoring', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const result = pm.response.json().data.monitoring;",
+                  "  pm.expect(result.enabled).to.eql(false);",
+                  "  pm.expect(result.approvedAt).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/monitoring",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Clear disposable test selections",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Clear disposable test selections', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const result = pm.response.json().data.preferences;",
+                  "  pm.expect(result.senderEmails).to.eql([]);",
+                  "  pm.expect(result.blockedSenderEmails).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/preferences",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [],\n  \"labelIds\": [],\n  \"blockedSenderEmails\": [],\n  \"blockedLabelIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-83 Stage C - Bounded Gmail sync",
+      "description": "Use Login and List Gmail Connections first. Multiple accounts require the private local gmailTestMailbox selection. This folder never enables monitoring. Send requests individually with synthetic messages after approval.",
+      "item": [
+        {
+          "name": "Run one bounded Gmail sync",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const selected = pm.collectionVariables.get('gmailConnectionId');",
+                  "if (!selected || selected !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Run one bounded Gmail sync', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  const sync = pm.response.json().data.sync;",
+                  "  pm.expect(Object.keys(sync).sort()).to.eql(['duplicates', 'eligible', 'failure', 'failureCount', 'hasMore', 'lastSuccessfulAt', 'nextRunAt', 'paused', 'registered', 'retryAt', 'status', 'trigger', 'workerEnabled']);",
+                  "  pm.expect(sync.hasMore).to.be.a('boolean');",
+                  "  pm.expect(sync.eligible).to.eql(sync.registered + sync.duplicates);",
+                  "  pm.expect(['complete', 'partial']).to.include(sync.status);",
+                  "  pm.expect(sync.failure).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/sync"
+          }
+        },
+        {
+          "name": "Get Gmail sync status",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const selected = pm.collectionVariables.get('gmailConnectionId');",
+                  "if (!selected || selected !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Get Gmail sync status', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  const sync = pm.response.json().data.sync;",
+                  "  pm.expect(Object.keys(sync).sort()).to.eql(['duplicates', 'eligible', 'failure', 'failureCount', 'hasMore', 'lastSuccessfulAt', 'nextRunAt', 'paused', 'registered', 'retryAt', 'status', 'trigger', 'workerEnabled']);",
+                  "  pm.expect(sync.hasMore).to.be.a('boolean');",
+                  "  pm.expect(sync.eligible).to.eql(sync.registered + sync.duplicates);",
+                  "  pm.expect(sync.status).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailConnectionId}}/sync-status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-83 Stage D - Gmail content (manual synthetic only)",
+      "description": "Send individually using one new synthetic Gmail message in a dedicated test account. Set gmailTestMailbox privately, run List Gmail Connections, approve monitoring and run Stage C first. Review the receipt time and explicitly edit null to true only for the intended test message. Do not save that edit or run this folder unattended.",
+      "item": [
+        {
+          "name": "List one synthetic Gmail source",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset('gmailSourceId');",
+                  "pm.collectionVariables.unset('gmailSourceConnection');",
+                  "pm.collectionVariables.unset('gmailReviewId');",
+                  "pm.collectionVariables.unset('gmailAttachmentId');",
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List one synthetic Gmail source', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  const data = pm.response.json().data;",
+                  "  const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "  const rows = data.sources.filter(s => s.kind === 'gmail_email' && s.connectionId === account);",
+                  "  pm.expect(data.nextCursor).to.eql(null);",
+                  "  pm.expect(rows.length).to.eql(1);",
+                  "  pm.expect(rows[0].contentApproved).to.eql(false);",
+                  "  pm.collectionVariables.set('gmailSourceId', rows[0].id);",
+                  "  pm.collectionVariables.set('gmailSourceConnection', account);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?limit=50"
+          }
+        },
+        {
+          "name": "Review selected Gmail source",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Review selected Gmail source', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('gmailSourceId'));",
+                  "  pm.expect(source.connectionId).to.eql(pm.collectionVariables.get('gmailSourceConnection'));",
+                  "  pm.expect(source.contentApproved).to.eql(false);",
+                  "  pm.expect(source.availability).to.eql('referenced');",
+                  "  ['display','subject','snippet','text','gmail','attachments','mailboxKey','messageId','contentApproval'].forEach(k => pm.expect(source).not.to.have.property(k));",
+                  "  pm.collectionVariables.set('gmailReviewId', source.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}"
+          }
+        },
+        {
+          "name": "Reject content without approval",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject content without approval', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  pm.expect(pm.response.json().error.code).to.eql('CONTENT_APPROVAL_REQUIRED');",
+                  "  pm.expect(pm.response.json()).not.to.have.property('data');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}/content"
+          }
+        },
+        {
+          "name": "Approve the reviewed synthetic message manually",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();",
+                  "if (pm.collectionVariables.get('gmailReviewId') !== pm.variables.get('gmailSourceId') || JSON.parse(pm.request.body.raw).contentApproved !== true) pm.execution.skipRequest();",
+                  "pm.collectionVariables.unset('gmailReviewId');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Approve the reviewed synthetic message manually', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  pm.expect(pm.response.json().data.approval.contentApproved).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}/content-approval",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentApproved\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Read synthetic email and capture test PDF",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset('gmailAttachmentId');",
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read synthetic email and capture test PDF', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  const content = pm.response.json().data.content;",
+                  "  const display = content.display;",
+                  "  pm.expect(Object.keys(display).sort()).to.eql(['matchedBy','receivedAt','senderEmail','senderName','sentAt','subject']);",
+                  "  pm.expect(typeof display.senderEmail === 'string' && display.senderEmail.includes('@')).to.eql(true);",
+                  "  pm.expect(['sender','label','both']).to.include(display.matchedBy);",
+                  "  pm.expect(Number.isFinite(Date.parse(display.receivedAt))).to.eql(true);",
+                  "  pm.expect(display.sentAt === null || Number.isFinite(Date.parse(display.sentAt))).to.eql(true);",
+                  "  for (const field of ['subject','senderName']) {",
+                  "    const v = display[field];",
+                  "    pm.expect(v === null || (typeof v === 'string' && !/[<>\\r\\n]/.test(v))).to.eql(true);",
+                  "  }",
+                  "  pm.expect(content.id).to.eql(pm.collectionVariables.get('gmailSourceId'));",
+                  "  pm.expect(content.text).to.include('KAN-83 synthetic notice');",
+                  "  const matches = content.attachments.filter(a => a.displayName === 'kan83-test.pdf' && a.status === 'unverified');",
+                  "  pm.expect(matches.length).to.eql(1);",
+                  "  pm.collectionVariables.set('gmailAttachmentId', matches[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}/content"
+          }
+        },
+        {
+          "name": "Download the validated test PDF",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailAttachmentId') || pm.variables.get('gmailAttachmentId') !== pm.collectionVariables.get('gmailAttachmentId')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Download the validated test PDF', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment');",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}/attachments/{{gmailAttachmentId}}/download"
+          }
+        },
+        {
+          "name": "Withdraw test message approval",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!pm.variables.get('gmailTestMailbox') || !account || account !== pm.variables.get('gmailConnectionId')) pm.execution.skipRequest();",
+                  "if (!pm.variables.get('gmailSourceId') || pm.variables.get('gmailSourceId') !== pm.collectionVariables.get('gmailSourceId') || account !== pm.collectionVariables.get('gmailSourceConnection')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Withdraw test message approval', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "  pm.expect(pm.response.json().data.approval.contentApproved).to.eql(false);",
+                  "  pm.collectionVariables.unset('gmailSourceId');",
+                  "  pm.collectionVariables.unset('gmailSourceConnection');",
+                  "  pm.collectionVariables.unset('gmailReviewId');",
+                  "  pm.collectionVariables.unset('gmailAttachmentId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{gmailSourceId}}/content-approval",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentApproved\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-83 Stage E - Automatic metadata verification",
+      "description": "Send individually on an empty disposable test connection only. Follow README for manual Stage A approval and deactivation. No manual sync or content requests.",
+      "item": [
+        {
+          "name": "Check empty disabled test scope",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "['gmailWorkerTestAccount','gmailWorkerTestLabelId','gmailMonitoringRevision','gmailMonitoringPolicyVersion'].forEach(k => pm.collectionVariables.unset(k));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check empty disabled test scope', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.monitoring.enabled).to.eql(false);",
+                  "  pm.expect(data.monitoring.scope).to.eql({senderEmails: [], labelIds: [], blockedSenderEmails: [], blockedLabelIds: []});",
+                  "  pm.collectionVariables.set('gmailWorkerTestAccount', pm.collectionVariables.get('gmailMonitoringConnectionId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/monitoring"
+          }
+        },
+        {
+          "name": "Find the exact synthetic test label",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "pm.collectionVariables.unset('gmailWorkerTestLabelId');",
+                  "if (account !== pm.collectionVariables.get('gmailWorkerTestAccount')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Find the exact synthetic test label', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const matches = data.labels.filter(l => l.name === 'ParentSOS-KAN83-Test');",
+                  "  pm.expect(matches.length).to.eql(1);",
+                  "  pm.expect(matches[0].id).to.match(/^[A-Za-z0-9_-]+$/);",
+                  "  pm.collectionVariables.set('gmailWorkerTestLabelId', matches[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/labels?search=ParentSOS-KAN83-Test"
+          }
+        },
+        {
+          "name": "Save only the disposable test label",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "const label = pm.collectionVariables.get('gmailWorkerTestLabelId');",
+                  "if (!label || label !== pm.variables.get('gmailWorkerTestLabelId') ||",
+                  "    account !== pm.collectionVariables.get('gmailWorkerTestAccount')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Save only the disposable test label', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.preferences.labelIds).to.eql([pm.collectionVariables.get('gmailWorkerTestLabelId')]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/preferences",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"senderEmails\": [],\n  \"labelIds\": [\n    \"{{gmailWorkerTestLabelId}}\"\n  ],\n  \"blockedSenderEmails\": [],\n  \"blockedLabelIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Review disabled label scope before manual approval",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "const label = pm.collectionVariables.get('gmailWorkerTestLabelId');",
+                  "if (!label || label !== pm.variables.get('gmailWorkerTestLabelId') ||",
+                  "    account !== pm.collectionVariables.get('gmailWorkerTestAccount')) pm.execution.skipRequest();",
+                  "pm.collectionVariables.unset('gmailMonitoringRevision');",
+                  "pm.collectionVariables.unset('gmailMonitoringPolicyVersion');",
+                  "pm.collectionVariables.unset('gmailWorkerTestAccount');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Review disabled label scope before manual approval', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const m = data.monitoring;",
+                  "  pm.expect(m.enabled).to.eql(false);",
+                  "  pm.expect(m.scope).to.eql({senderEmails: [], labelIds: [pm.collectionVariables.get('gmailWorkerTestLabelId')], blockedSenderEmails: [], blockedLabelIds: []});",
+                  "  pm.collectionVariables.set('gmailMonitoringRevision', m.revision);",
+                  "  pm.collectionVariables.set('gmailMonitoringPolicyVersion', m.policyVersion);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/monitoring"
+          }
+        },
+        {
+          "name": "Confirm completed automatic discovery",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Confirm completed automatic discovery', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const sync = data.sync;",
+                  "  pm.expect(Object.keys(sync).sort()).to.eql(['duplicates', 'eligible', 'failure', 'failureCount', 'hasMore', 'lastSuccessfulAt', 'nextRunAt', 'paused', 'registered', 'retryAt', 'status', 'trigger', 'workerEnabled']);",
+                  "  pm.expect(sync.workerEnabled).to.eql(true);",
+                  "  pm.expect(sync.trigger).to.eql('automatic');",
+                  "  pm.expect(sync.status).to.eql('complete');",
+                  "  pm.expect(sync.nextRunAt).to.be.a('string');",
+                  "  pm.expect(sync.lastSuccessfulAt).to.be.a('string');",
+                  "  pm.expect(sync.failure).to.eql(null);",
+                  "  pm.expect(sync.paused).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/sync-status"
+          }
+        },
+        {
+          "name": "Check one reference without content approval",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check one reference without content approval', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  const rows = data.sources.filter(s => s.kind === 'gmail_email' && s.connectionId === pm.collectionVariables.get('gmailMonitoringConnectionId'));",
+                  "  pm.expect(data.nextCursor).to.eql(null);",
+                  "  pm.expect(rows.length).to.eql(1);",
+                  "  pm.expect(rows[0].receivedAt).to.be.a('string');",
+                  "  pm.expect(rows[0].contentApproved).to.eql(false);",
+                  "  pm.expect(rows[0].processingStatus).to.eql('not_started');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?limit=50"
+          }
+        },
+        {
+          "name": "Verify monitoring stopped",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const account = pm.collectionVariables.get('gmailMonitoringConnectionId');",
+                  "if (!(pm.variables.get('gmailTestMailbox') || '').trim() || !account ||",
+                  "    account !== pm.variables.get('gmailMonitoringConnectionId') || account !== pm.variables.get('gmailConnectionId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Verify monitoring stopped', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.sync.status).to.eql('disabled');",
+                  "  pm.expect(data.sync.trigger).to.eql(null);",
+                  "  pm.expect(data.sync.nextRunAt).to.eql(null);",
+                  "  pm.expect(data.sync.retryAt).to.eql(null);",
+                  "  pm.expect(data.sync.hasMore).to.eql(false);",
+                  "  pm.collectionVariables.unset('gmailWorkerTestLabelId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/integrations/gmail/connections/{{gmailMonitoringConnectionId}}/sync-status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-83 F1 - Controlled Gmail verification",
+      "description": "Desktop Free. Send one request at a time in a separate local test profile. See KAN83_LIVE_TEST.md. Use a fresh isolated server and exactly one dedicated mailbox. Stop on any unexpected response. Consent requests default to skipped.",
+      "item": [
+        {
+          "name": "A - Isolated sign-in and household",
+          "item": [
+            {
+              "name": "01 - Reject Sources without cookies (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('01 - Reject Sources without cookies (401)', function () {",
+                      "  pm.response.to.have.status(401);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('UNAUTHENTICATED');",
+                      "  vars.set('f1Step', '1');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources"
+              },
+              "protocolProfileBehavior": {
+                "disableCookies": true
+              }
+            },
+            {
+              "name": "02 - Sign in as disposable owner (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('02 - Sign in as disposable owner (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.user.email).to.eql('owner83@example.test');",
+                      "  vars.set('f1Step', '2');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/auth/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"owner83@example.test\",\n  \"password\": \"{{kan83Password}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "03 - Create disposable household (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('03 - Create disposable household (201)', function () {",
+                      "  pm.response.to.have.status(201);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.household.id).to.be.a('string');",
+                      "  vars.set('f1Step', '3');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/households",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "B - Pause for browser OAuth and two Gmail labels",
+          "item": [
+            {
+              "name": "04 - Select only the intended mailbox (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('04 - Select only the intended mailbox (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.connections.length).to.eql(1);",
+                      "  const c = data.connections[0];",
+                      "  pm.expect(c.email.toLowerCase() === pm.variables.get('gmailTestMailbox').trim().toLowerCase()).to.eql(true);",
+                      "  pm.expect(c.status).to.eql('connected');",
+                      "  pm.expect(c.id).to.match(/^[a-f0-9]{24}$/);",
+                      "  vars.set('f1Connection', c.id);",
+                      "  vars.set('f1Step', '4');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections"
+              }
+            },
+            {
+              "name": "05 - Confirm empty disabled scope (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('05 - Confirm empty disabled scope (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.monitoring.enabled).to.eql(false);",
+                      "  pm.expect(data.monitoring.scope).to.eql({senderEmails:[],labelIds:[],blockedSenderEmails:[],blockedLabelIds:[]});",
+                      "  vars.set('f1Step', '5');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/monitoring"
+              }
+            },
+            {
+              "name": "06 - Reject sync while disabled (409)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('06 - Reject sync while disabled (409)', function () {",
+                      "  pm.response.to.have.status(409);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('GMAIL_MONITORING_DISABLED');",
+                      "  vars.set('f1Step', '6');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "07 - Capture exact test labels (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('07 - Capture exact test labels (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  for (const kind of ['Allow','Block']) {",
+                      "    const labels = data.labels.filter(l => l.name === 'ParentSOS-KAN83-' + kind);",
+                      "    pm.expect(labels.length).to.eql(1);",
+                      "    pm.expect(labels[0].id).to.match(/^[A-Za-z0-9_-]+$/);",
+                      "    vars.set('f1' + kind, labels[0].id);",
+                      "  }",
+                      "  vars.set('f1Step', '7');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/labels?search=ParentSOS-KAN83"
+              }
+            },
+            {
+              "name": "08 - Set allowed and blocked test sources (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('08 - Set allowed and blocked test sources (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const scope = data.preferences;",
+                      "  const expected = {senderEmails:[pm.variables.get('f1ApprovedSender')],labelIds:[vars.get('f1Allow')],blockedSenderEmails:[pm.variables.get('f1BlockedSender')],blockedLabelIds:[vars.get('f1Block')]};",
+                      "  for (const k of Object.keys(expected)) pm.expect(JSON.stringify(scope[k]) === JSON.stringify(expected[k])).to.eql(true);",
+                      "  vars.set('f1Step', '8');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/preferences",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"senderEmails\": [\n    \"{{f1ApprovedSender}}\"\n  ],\n  \"labelIds\": [\n    \"{{f1Allow}}\"\n  ],\n  \"blockedSenderEmails\": [\n    \"{{f1BlockedSender}}\"\n  ],\n  \"blockedLabelIds\": [\n    \"{{f1Block}}\"\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "09 - Review disabled selections and revision (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('09 - Review disabled selections and revision (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const m = data.monitoring;",
+                      "  pm.expect(m.enabled).to.eql(false);",
+                      "  const scope = m.scope;",
+                      "  const expected = {senderEmails:[pm.variables.get('f1ApprovedSender')],labelIds:[vars.get('f1Allow')],blockedSenderEmails:[pm.variables.get('f1BlockedSender')],blockedLabelIds:[vars.get('f1Block')]};",
+                      "  for (const k of Object.keys(expected)) pm.expect(JSON.stringify(scope[k]) === JSON.stringify(expected[k])).to.eql(true);",
+                      "  vars.set('f1Revision', String(m.revision));",
+                      "  vars.set('f1Policy', m.policyVersion);",
+                      "  vars.set('f1Step', '9');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/monitoring"
+              }
+            }
+          ]
+        },
+        {
+          "name": "C - Human approval before sending any test messages",
+          "item": [
+            {
+              "name": "10 - Approve reviewed monitoring manually (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('10 - Approve reviewed monitoring manually (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.monitoring.enabled).to.eql(true);",
+                      "  pm.expect(data.monitoring.approvedAt).to.be.a('string');",
+                      "  const scope = data.monitoring.scope;",
+                      "  const expected = {senderEmails:[pm.variables.get('f1ApprovedSender')],labelIds:[vars.get('f1Allow')],blockedSenderEmails:[pm.variables.get('f1BlockedSender')],blockedLabelIds:[vars.get('f1Block')]};",
+                      "  for (const k of Object.keys(expected)) pm.expect(JSON.stringify(scope[k]) === JSON.stringify(expected[k])).to.eql(true);",
+                      "  vars.set('f1Step', '10');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/monitoring",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"enabled\": true,\n  \"monitoringApproved\": null,\n  \"revision\": {{f1Revision}},\n  \"policyVersion\": \"{{f1Policy}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "D - Pause for manual test mail and labels",
+          "item": [
+            {
+              "name": "11 - Run bounded manual discovery (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('11 - Run bounded manual discovery (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.workerEnabled).to.eql(false);",
+                      "  pm.expect(s.trigger).to.eql('manual');",
+                      "  pm.expect(s.status).to.eql('complete');",
+                      "  pm.expect(s.failure).to.eql(null);",
+                      "  pm.expect(s.registered).to.eql(1);",
+                      "  vars.set('f1Step', '11');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "12 - Replay without new registrations (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('12 - Replay without new registrations (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.workerEnabled).to.eql(false);",
+                      "  pm.expect(s.trigger).to.eql('manual');",
+                      "  pm.expect(s.status).to.eql('complete');",
+                      "  pm.expect(s.failure).to.eql(null);",
+                      "  pm.expect(s.registered).to.eql(0);",
+                      "  vars.set('f1ManualAt', s.lastSuccessfulAt);",
+                      "  vars.set('f1Step', '12');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "13 - Capture exactly one unapproved reference (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('13 - Capture exactly one unapproved reference (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.nextCursor).to.eql(null);",
+                      "  const rows = data.sources.filter(s => s.kind === 'gmail_email');",
+                      "  pm.expect(rows.every(s => s.connectionId === vars.get('f1Connection') && s.contentApproved === false && s.processingStatus === 'not_started')).to.eql(true);",
+                      "  pm.expect(rows.length).to.eql(1);",
+                      "  pm.expect(rows[0].id).to.match(/^[a-f0-9]{24}$/);",
+                      "  vars.set('f1Source', rows[0].id);",
+                      "  vars.set('f1Step', '13');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources?limit=50"
+              }
+            },
+            {
+              "name": "14 - Inspect receipt time and metadata (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('14 - Inspect receipt time and metadata (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.source;",
+                      "  pm.expect(s.id).to.eql(vars.get('f1Source'));",
+                      "  pm.expect(s.connectionId).to.eql(vars.get('f1Connection'));",
+                      "  pm.expect(s.receivedAt).to.be.a('string');",
+                      "  pm.expect(s.contentApproved).to.eql(false);",
+                      "  pm.expect(s.availability).to.eql('referenced');",
+                      "  ['display','messageId','gmail','text','subject','attachments','contentApproval'].forEach(k => pm.expect(s).not.to.have.property(k));",
+                      "  vars.set('f1Step', '14');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}"
+              }
+            },
+            {
+              "name": "15 - Deny unapproved content (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('15 - Deny unapproved content (403)', function () {",
+                      "  pm.response.to.have.status(403);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('CONTENT_APPROVAL_REQUIRED');",
+                      "  pm.expect(pm.response.json()).not.to.have.property('data');",
+                      "  vars.set('f1Step', '15');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/content"
+              }
+            }
+          ]
+        },
+        {
+          "name": "E - Human review and approval of one synthetic message",
+          "item": [
+            {
+              "name": "16 - Approve only the reviewed message manually (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('16 - Approve only the reviewed message manually (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.approval.id).to.eql(vars.get('f1Source'));",
+                      "  pm.expect(data.approval.contentApproved).to.eql(true);",
+                      "  vars.set('f1Step', '16');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/content-approval",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"contentApproved\": null\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "17 - Check plain text and capture the PDF (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('17 - Check plain text and capture the PDF (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const c = data.content;",
+                      "  const display = c.display;",
+                      "  pm.expect(Object.keys(display).sort()).to.eql(['matchedBy','receivedAt','senderEmail','senderName','sentAt','subject']);",
+                      "  pm.expect(typeof display.senderEmail === 'string' && display.senderEmail.includes('@')).to.eql(true);",
+                      "  pm.expect(['sender','label','both']).to.include(display.matchedBy);",
+                      "  pm.expect(Number.isFinite(Date.parse(display.receivedAt))).to.eql(true);",
+                      "  pm.expect(display.sentAt === null || Number.isFinite(Date.parse(display.sentAt))).to.eql(true);",
+                      "  for (const field of ['subject','senderName']) {",
+                      "    const v = display[field];",
+                      "    pm.expect(v === null || (typeof v === 'string' && !/[<>\\r\\n]/.test(v))).to.eql(true);",
+                      "  }",
+                      "  pm.expect(c.id).to.eql(vars.get('f1Source'));",
+                      "  pm.expect(c.text.trim() === 'KAN-83 synthetic notice').to.eql(true);",
+                      "  pm.expect(c.attachments.length).to.eql(1);",
+                      "  const file = c.attachments[0];",
+                      "  pm.expect(file.displayName).to.eql('kan83-test.pdf');",
+                      "  pm.expect(file.sizeBytes).to.eql(832);",
+                      "  pm.expect(file.status).to.eql('unverified');",
+                      "  pm.expect(file.id).to.match(/^g_[a-zA-Z0-9_-]+$/);",
+                      "  vars.set('f1File', file.id);",
+                      "  vars.set('f1Step', '17');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/content"
+              }
+            },
+            {
+              "name": "18 - Save scanned PDF and compare SHA-256 (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const bytes = new TextEncoder().encode(pm.response.text());",
+                      "const digest = await crypto.subtle.digest('SHA-256', bytes);",
+                      "pm.test('18 - Save scanned PDF and compare SHA-256 (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                      "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                      "  pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment');",
+                      "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                      "  pm.expect(bytes.length).to.eql(832);",
+                      "  pm.expect(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')).to.eql('4652bcb1208f4323d46099c1cc5c601d2d4fc6c585755453c183381b4c0d8659');",
+                      "  vars.set('f1Step', '18');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/attachments/{{f1File}}/download"
+              }
+            },
+            {
+              "name": "19 - Withdraw message approval (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('19 - Withdraw message approval (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.approval.id).to.eql(vars.get('f1Source'));",
+                      "  pm.expect(data.approval.contentApproved).to.eql(false);",
+                      "  vars.unset('f1File');",
+                      "  vars.set('f1Step', '19');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/content-approval",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"contentApproved\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "20 - Deny content after withdrawal (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('20 - Deny content after withdrawal (403)', function () {",
+                      "  pm.response.to.have.status(403);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const error = pm.response.json().error;",
+                      "  pm.expect(error.code).to.eql('CONTENT_APPROVAL_REQUIRED');",
+                      "  pm.expect(pm.response.json()).not.to.have.property('data');",
+                      "  vars.set('f1Step', '20');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources/{{f1Source}}/content"
+              }
+            }
+          ]
+        },
+        {
+          "name": "F - Restart with worker and send label-only mail. GET only",
+          "item": [
+            {
+              "name": "21 - Confirm automatic success after manual run (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('21 - Confirm automatic success after manual run (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.workerEnabled).to.eql(true);",
+                      "  pm.expect(s.trigger).to.eql('automatic');",
+                      "  pm.expect(s.status).to.eql('complete');",
+                      "  pm.expect(s.failure).to.eql(null);",
+                      "  pm.expect(s.paused).to.eql(false);",
+                      "  pm.expect(Date.parse(s.lastSuccessfulAt)).to.be.above(Date.parse(vars.get('f1ManualAt')));",
+                      "  vars.set('f1AutoAt', s.lastSuccessfulAt);",
+                      "  vars.set('f1Step', '21');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync-status"
+              }
+            },
+            {
+              "name": "22 - Check second unapproved reference (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('22 - Check second unapproved reference (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.nextCursor).to.eql(null);",
+                      "  const rows = data.sources.filter(s => s.kind === 'gmail_email');",
+                      "  pm.expect(rows.every(s => s.connectionId === vars.get('f1Connection') && s.contentApproved === false && s.processingStatus === 'not_started')).to.eql(true);",
+                      "  pm.expect(rows.length).to.eql(2);",
+                      "  pm.expect(rows.filter(s => s.id === vars.get('f1Source')).length).to.eql(1);",
+                      "  const fresh = rows.find(s => s.id !== vars.get('f1Source'));",
+                      "  pm.expect(Date.parse(fresh.receivedAt)).to.be.above(Date.parse(vars.get('f1ManualAt')));",
+                      "  vars.set('f1Step', '22');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources?limit=50"
+              }
+            },
+            {
+              "name": "23 - Wait for a later automatic poll (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('23 - Wait for a later automatic poll (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.workerEnabled).to.eql(true);",
+                      "  pm.expect(s.trigger).to.eql('automatic');",
+                      "  pm.expect(s.status).to.eql('complete');",
+                      "  pm.expect(s.failure).to.eql(null);",
+                      "  pm.expect(s.paused).to.eql(false);",
+                      "  pm.expect(Date.parse(s.lastSuccessfulAt)).to.be.above(Date.parse(vars.get('f1AutoAt')));",
+                      "  vars.set('f1Step', '23');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync-status"
+              }
+            },
+            {
+              "name": "24 - Confirm exactly two unique references (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('24 - Confirm exactly two unique references (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.nextCursor).to.eql(null);",
+                      "  const rows = data.sources.filter(s => s.kind === 'gmail_email');",
+                      "  pm.expect(rows.every(s => s.connectionId === vars.get('f1Connection') && s.contentApproved === false && s.processingStatus === 'not_started')).to.eql(true);",
+                      "  pm.expect(rows.length).to.eql(2);",
+                      "  pm.expect(rows.filter(s => s.id === vars.get('f1Source')).length).to.eql(1);",
+                      "  const fresh = rows.find(s => s.id !== vars.get('f1Source'));",
+                      "  pm.expect(Date.parse(fresh.receivedAt)).to.be.above(Date.parse(vars.get('f1ManualAt')));",
+                      "  vars.set('f1Step', '24');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/sources?limit=50"
+              }
+            }
+          ]
+        },
+        {
+          "name": "G - Stop monitoring and verify after another interval",
+          "item": [
+            {
+              "name": "25 - Disable test monitoring (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('25 - Disable test monitoring (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  pm.expect(data.monitoring.enabled).to.eql(false);",
+                      "  pm.expect(data.monitoring.approvedAt).to.eql(null);",
+                      "  vars.set('f1Step', '25');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/monitoring",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"enabled\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "26 - Verify no scheduled work (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('26 - Verify no scheduled work (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.status).to.eql('disabled');",
+                      "  pm.expect(s.hasMore).to.eql(false);",
+                      "  ['nextRunAt','retryAt','trigger','lastSuccessfulAt'].forEach(k => pm.expect(s[k]).to.eql(null));",
+                      "  vars.set('f1Step', '26');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync-status"
+              }
+            },
+            {
+              "name": "27 - Recheck after the disabled test message (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('27 - Recheck after the disabled test message (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  const vars = pm.collectionVariables;",
+                      "  const data = pm.response.json().data;",
+                      "  const s = data.sync;",
+                      "  pm.expect(s.status).to.eql('disabled');",
+                      "  pm.expect(s.hasMore).to.eql(false);",
+                      "  ['nextRunAt','retryAt','trigger','lastSuccessfulAt'].forEach(k => pm.expect(s[k]).to.eql(null));",
+                      "  ['Connection','Allow','Block','Revision','Policy','Source','File','ManualAt','AutoAt'].forEach(k => vars.unset('f1' + k));",
+                      "  vars.set('f1Step', '27');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Origin",
+                    "value": "{{frontendOrigin}}",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/integrations/gmail/connections/{{f1Connection}}/sync-status"
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const step = Number(pm.info.requestName.slice(0, 2));",
+              "const last = Number(pm.collectionVariables.get('f1Step') || 0);",
+              "const get = key => pm.variables.get(key);",
+              "const captured = key => pm.collectionVariables.get(key) && get(key) === pm.collectionVariables.get(key);",
+              "const mailbox = (get('gmailTestMailbox') || '').trim().toLowerCase();",
+              "const allow = (get('kan83Sender') || '').trim().toLowerCase();",
+              "const block = (get('kan83BlockedSender') || '').trim().toLowerCase();",
+              "let ready = get('baseUrl') === 'http://localhost:4000' && get('frontendOrigin') === 'http://localhost:5173';",
+              "if (step === 1) {",
+              "  ['Step','Connection','Allow','Block','Revision','Policy','Source','File','ManualAt','AutoAt'].forEach(k => pm.collectionVariables.unset('f1' + k));",
+              "} else if (step !== 25 && last !== step - 1 && !(last === step && pm.request.method === 'GET')) ready = false;",
+              "if (step === 2 && !/^[A-Za-z0-9_-]{16,32}$/.test(get('kan83Password') || '')) ready = false;",
+              "if (step >= 4 && step !== 25 && !mailbox) ready = false;",
+              "if (step >= 5 && !captured('f1Connection')) ready = false;",
+              "if (step >= 8 && step <= 10) {",
+              "  if (!captured('f1Allow') || !captured('f1Block') || new Set([allow, block, mailbox]).size !== 3 ||",
+              "      ![allow, block].every(s => /^[a-z0-9._+-]+@[a-z0-9.-]+$/.test(s))) ready = false;",
+              "  pm.variables.set('f1ApprovedSender', allow);",
+              "  pm.variables.set('f1BlockedSender', block);",
+              "}",
+              "if (step === 10 && (!captured('f1Revision') || !captured('f1Policy') || JSON.parse(pm.request.body.raw.replace(/{{f1Revision}}/g, '0')).monitoringApproved !== true)) ready = false;",
+              "if (step >= 14 && step <= 24 && !captured('f1Source')) ready = false;",
+              "if (step === 16 && JSON.parse(pm.request.body.raw).contentApproved !== true) ready = false;",
+              "if (step === 18 && !captured('f1File')) ready = false;",
+              "if (!ready) pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// No automatic progression into consent, provider reads or cleanup.",
+              "pm.execution.setNextRequest(null);"
+            ]
           }
         }
       ]
@@ -3701,6 +6044,87 @@
               }
             ],
             "url": "{{baseUrl}}/api/integrations/calendar/connections/{{kan70CalendarConnectionId}}/events/{{kan70EventId}}?calendarId={{kan70VerifiedTestCalendarId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-72 - Google-only deletion (manual disposable test)",
+      "description": "Destructive: local isolated test database and disposable Google account only. Obtain a fresh Google Identity Services credential and send it to POST /api/auth/google using this same Postman cookie session. Confirm the returned data.user.id is the intended disposable account, set kan72GoogleExpectedUserId and kan72GoogleDisposableConfirmed=true in a private environment, then run these requests in order within five minutes. Do not change the session between requests. Never use a personal or production account.",
+      "item": [
+        {
+          "name": "1. Verify signed-in disposable account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset('kan72GoogleVerifiedUserId');",
+                  "if (!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?\\/?$/i.test(pm.variables.get('baseUrl') || '')) throw new Error('Use an isolated local backend only.');",
+                  "if (pm.environment.get('kan72GoogleDisposableConfirmed') !== 'true' || !pm.environment.get('kan72GoogleExpectedUserId')) throw new Error('Confirm the disposable account and set its expected user ID in the private environment.');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Session belongs to the intended disposable account', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const id = pm.response.json().data.user.id;",
+                  "  pm.expect(id).to.eql(pm.environment.get('kan72GoogleExpectedUserId'));",
+                  "  pm.collectionVariables.set('kan72GoogleVerifiedUserId', id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "2. Delete verified Google-only account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?\\/?$/i.test(pm.variables.get('baseUrl') || '')) throw new Error('Use an isolated local backend only.');",
+                  "if (pm.environment.get('kan72GoogleDisposableConfirmed') !== 'true' || !pm.environment.get('kan72GoogleExpectedUserId') || pm.collectionVariables.get('kan72GoogleVerifiedUserId') !== pm.environment.get('kan72GoogleExpectedUserId')) throw new Error('First verify the intended disposable Google account in this session.');",
+                  "pm.collectionVariables.unset('kan72GoogleVerifiedUserId');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deletion completed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.deletionCompleted).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Origin", "value": "{{frontendOrigin}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmDeletion\": true,\n  \"scope\": \"account\",\n  \"reason\": \"other\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/account-deletion"
           }
         }
       ]
@@ -4559,6 +6983,1839 @@
       ]
     },
     {
+      "name": "KAN-67 - Manual Source Ingestion",
+      "description": "Run this folder in order with a disposable household owner session. Use baseUrl http://localhost:4000 and frontendOrigin http://localhost:5173. The first request generates new synthetic text each run. The final request disables the cookie jar for that request only. Two originals remain in the test household.",
+      "item": [
+        {
+          "name": "Create note - 201",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('kan67Run', pm.variables.replaceIn('{{$guid}}'));",
+                  "['kan67NoteId', 'kan67DocumentId', 'kan67Cursor'].forEach(function (key) { pm.collectionVariables.unset(key); });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create note returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(source.kind).to.eql('note');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt']);",
+                  "  pm.collectionVariables.set('kan67NoteId', source.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"title\": \"Synthetic notice\",\n  \"text\": \"  Notice {{kan67Run}}  \",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject duplicate - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject duplicate returns 409', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('SOURCE_DUPLICATE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"title\": \"Changed title\",\n  \"text\": \"  Notice {{kan67Run}}  \",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create typed document - 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create typed document returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(source.kind).to.eql('typed_document');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt']);",
+                  "  pm.collectionVariables.set('kan67DocumentId', source.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"typed_document\",\n  \"title\": \"Synthetic document\",\n  \"text\": \"Line one\\r\\nLine two {{kan67Run}}\",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List first page - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List first page returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.sources).to.have.lengthOf(1);",
+                  "  pm.expect(Object.keys(data.sources[0])).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt', 'attachmentCount']);",
+                  "  pm.expect(data.sources[0].attachmentCount).to.eql(0);",
+                  "  pm.expect(data.sources[0].id).to.eql(pm.collectionVariables.get('kan67DocumentId'));",
+                  "  pm.expect(data.nextCursor).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('kan67Cursor', data.nextCursor);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?limit=1"
+          }
+        },
+        {
+          "name": "List next page - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List next page returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.sources).to.have.lengthOf(1);",
+                  "  pm.expect(Object.keys(data.sources[0])).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt', 'attachmentCount']);",
+                  "  pm.expect(data.sources[0].attachmentCount).to.eql(0);",
+                  "  pm.expect(data.sources[0].id).to.eql(pm.collectionVariables.get('kan67NoteId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?limit=1&cursor={{kan67Cursor}}"
+          }
+        },
+        {
+          "name": "Read note - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read note returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const source = pm.response.json().data.source;",
+                  "  const run = pm.collectionVariables.get('kan67Run');",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan67NoteId'));",
+                  "  pm.expect(source.text).to.eql('  Notice ' + run + '  ');",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt', 'text']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan67NoteId}}"
+          }
+        },
+        {
+          "name": "Read typed document - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read typed document returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const source = pm.response.json().data.source;",
+                  "  const run = pm.collectionVariables.get('kan67Run');",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan67DocumentId'));",
+                  "  pm.expect(source.text).to.eql('Line one\\r\\nLine two ' + run);",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id', 'kind', 'title', 'processingStatus', 'createdAt', 'text']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan67DocumentId}}"
+          }
+        },
+        {
+          "name": "Reject missing approval - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject missing approval returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"text\": \"Unapproved {{kan67Run}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject blank text - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject blank text returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"title\": \"Synthetic notice\",\n  \"text\": \"   \",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject submitted household - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject submitted household returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"title\": \"Synthetic notice\",\n  \"text\": \"  Notice {{kan67Run}}  \",\n  \"submissionApproved\": true,\n  \"householdId\": \"000000000000000000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject invalid kind - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject invalid kind returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"file\",\n  \"title\": \"Synthetic notice\",\n  \"text\": \"  Notice {{kan67Run}}  \",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject invalid cursor - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject invalid cursor returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?cursor=bad"
+          }
+        },
+        {
+          "name": "Reject missing source - 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject missing source returns 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('SOURCE_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/000000000000000000000000"
+          }
+        },
+        {
+          "name": "Reject unapproved origin - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject unapproved origin returns 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('ORIGIN_NOT_ALLOWED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "https://other.example",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"note\",\n  \"title\": \"Synthetic notice\",\n  \"text\": \"  Notice {{kan67Run}}  \",\n  \"submissionApproved\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject missing session - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject missing session returns 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources"
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "KAN-82 - Secure Household File Uploads",
+      "description": "Postman Desktop Free. Prepare fresh fixtures with node --import tsx src/scripts/prepareKan82.ts and import the generated parentsos-kan82/KAN-82.postman_collection.json from the Postman working directory. Use a disposable owner session, cookies enabled, one iteration, 4000 ms delay and no data file. Five synthetic sources will remain.",
+      "item": [
+        {
+          "name": "01 Upload permission PDF - 201",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get('baseUrl') !== 'http://localhost:4000' || pm.variables.get('frontendOrigin') !== 'http://localhost:5173') throw new Error('Use the local ParentSOS API and UI origins.');",
+                  "if (!/^[a-f0-9-]{36}$/.test(pm.collectionVariables.get('kan82Run')) || !/^[a-f0-9]{64}$/.test(pm.collectionVariables.get('kan82PdfSha256')) || !(Number(pm.collectionVariables.get('kan82PdfSize')) > 0)) throw new Error('Import the freshly prepared KAN-82.postman_collection.json and run its folder.');",
+                  "['Pdf','Jpeg','Png','Xlsx','Multi'].forEach(function (key) {",
+                  "  ['Id','AttachmentId'].forEach(function (suffix) { pm.collectionVariables.unset('kan82' + key + suffix); });",
+                  "});",
+                  "pm.collectionVariables.unset('kan82MultiSecondId');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload permission PDF returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('file');",
+                  "  pm.expect(source.title).to.eql('Pdf ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.collectionVariables.set('kan82PdfId', source.id);",
+                  "  const expected = [[\"permission.pdf\",\"application/pdf\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82PdfAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.collectionVariables.set(variable, file.id);",
+                  "  });",
+                  "  pm.expect(source.attachments[0].sizeBytes).to.eql(Number(pm.collectionVariables.get('kan82PdfSize')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/permission.pdf",
+                  "contentType": "application/pdf"
+                },
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Pdf {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "02 Upload JPEG with note - 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload JPEG with note returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('note');",
+                  "  pm.expect(source.title).to.eql('Jpeg ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.collectionVariables.set('kan82JpegId', source.id);",
+                  "  const expected = [[\"notice.jpg\",\"image/jpeg\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82JpegAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.collectionVariables.set(variable, file.id);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/notice.jpg",
+                  "contentType": "image/jpeg"
+                },
+                {
+                  "key": "kind",
+                  "value": "note",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Jpeg {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "text",
+                  "value": "Library reminder {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "03 Upload PNG with typed document - 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload PNG with typed document returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('typed_document');",
+                  "  pm.expect(source.title).to.eql('Png ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.collectionVariables.set('kan82PngId', source.id);",
+                  "  const expected = [[\"flyer.png\",\"image/png\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82PngAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.collectionVariables.set(variable, file.id);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/flyer.png",
+                  "contentType": "image/png"
+                },
+                {
+                  "key": "kind",
+                  "value": "typed_document",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Png {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "text",
+                  "value": "Activity plan {{kan82Run}}\nBring indoor shoes.",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "04 Upload rehearsal workbook - 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload rehearsal workbook returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('file');",
+                  "  pm.expect(source.title).to.eql('Xlsx ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.collectionVariables.set('kan82XlsxId', source.id);",
+                  "  const expected = [[\"rehearsals.xlsx\",\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82XlsxAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.collectionVariables.set(variable, file.id);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/rehearsals.xlsx",
+                  "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                },
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Xlsx {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "05 Upload two attachments with context - 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload two attachments with context returns 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('note');",
+                  "  pm.expect(source.title).to.eql('Multi ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.collectionVariables.set('kan82MultiId', source.id);",
+                  "  const expected = [[\"rehearsals.xlsx\",\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"],[\"notice.jpg\",\"image/jpeg\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82MultiAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.collectionVariables.set(variable, file.id);",
+                  "  });",
+                  "  pm.expect(source.attachments[0].id).not.to.eql(source.attachments[1].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/rehearsals.xlsx",
+                  "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/notice.jpg",
+                  "contentType": "image/jpeg"
+                },
+                {
+                  "key": "kind",
+                  "value": "note",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Multi {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "text",
+                  "value": "Use only the Full-Time Junior schedule. {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "06 List uploaded sources - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List uploaded sources returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.sources).to.be.an('array');",
+                  "  const expected = { Pdf: 1, Jpeg: 1, Png: 1, Xlsx: 1, Multi: 2 };",
+                  "  Object.keys(expected).forEach(function (key) {",
+                  "    const row = data.sources.find(s => s.id === pm.collectionVariables.get('kan82' + key + 'Id'));",
+                  "    pm.expect(Object.keys(row)).to.have.members(['id','kind','title','createdAt','processingStatus','attachmentCount']);",
+                  "    pm.expect(row.attachmentCount).to.eql(expected[key]);",
+                  "    pm.expect(row.title).to.eql(key + ' ' + pm.collectionVariables.get('kan82Run'));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources?limit=20"
+          }
+        },
+        {
+          "name": "07 Read Pdf source - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read Pdf source returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('file');",
+                  "  pm.expect(source.title).to.eql('Pdf ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan82PdfId'));",
+                  "  const expected = [[\"permission.pdf\",\"application/pdf\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82PdfAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.expect(file.id).to.eql(pm.collectionVariables.get(variable));",
+                  "  });",
+                  "  pm.expect(source.attachments[0].sizeBytes).to.eql(Number(pm.collectionVariables.get('kan82PdfSize')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82PdfId}}"
+          }
+        },
+        {
+          "name": "08 Read Jpeg source - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read Jpeg source returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments','text']);",
+                  "  pm.expect(source.kind).to.eql('note');",
+                  "  pm.expect(source.title).to.eql('Jpeg ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan82JpegId'));",
+                  "  pm.expect(source.text).to.eql(pm.variables.replaceIn(\"Library reminder {{kan82Run}}\"));",
+                  "  const expected = [[\"notice.jpg\",\"image/jpeg\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82JpegAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.expect(file.id).to.eql(pm.collectionVariables.get(variable));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82JpegId}}"
+          }
+        },
+        {
+          "name": "09 Read Png source - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read Png source returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments','text']);",
+                  "  pm.expect(source.kind).to.eql('typed_document');",
+                  "  pm.expect(source.title).to.eql('Png ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan82PngId'));",
+                  "  pm.expect(source.text).to.eql(pm.variables.replaceIn(\"Activity plan {{kan82Run}}\\nBring indoor shoes.\"));",
+                  "  const expected = [[\"flyer.png\",\"image/png\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82PngAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.expect(file.id).to.eql(pm.collectionVariables.get(variable));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82PngId}}"
+          }
+        },
+        {
+          "name": "10 Read Xlsx source - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read Xlsx source returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments']);",
+                  "  pm.expect(source.kind).to.eql('file');",
+                  "  pm.expect(source.title).to.eql('Xlsx ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan82XlsxId'));",
+                  "  const expected = [[\"rehearsals.xlsx\",\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82XlsxAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.expect(file.id).to.eql(pm.collectionVariables.get(variable));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82XlsxId}}"
+          }
+        },
+        {
+          "name": "11 Read Multi source - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Read Multi source returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  const source = pm.response.json().data.source;",
+                  "  pm.expect(Object.keys(source)).to.have.members(['id','kind','title','createdAt','processingStatus','attachments','text']);",
+                  "  pm.expect(source.kind).to.eql('note');",
+                  "  pm.expect(source.title).to.eql('Multi ' + pm.collectionVariables.get('kan82Run'));",
+                  "  pm.expect(source.processingStatus).to.eql('not_started');",
+                  "  pm.expect(source.id).to.match(/^[a-f0-9]{24}$/);",
+                  "  pm.expect(source.id).to.eql(pm.collectionVariables.get('kan82MultiId'));",
+                  "  pm.expect(source.text).to.eql(pm.variables.replaceIn(\"Use only the Full-Time Junior schedule. {{kan82Run}}\"));",
+                  "  const expected = [[\"rehearsals.xlsx\",\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"],[\"notice.jpg\",\"image/jpeg\"]];",
+                  "  pm.expect(source.attachments).to.have.lengthOf(expected.length);",
+                  "  source.attachments.forEach(function (file, i) {",
+                  "    pm.expect(Object.keys(file)).to.have.members(['id','originalFilename','verifiedMimeType','sizeBytes','uploadStatus']);",
+                  "    pm.expect(file.originalFilename).to.eql(expected[i][0]);",
+                  "    pm.expect(file.verifiedMimeType).to.eql(expected[i][1]);",
+                  "    pm.expect(file.sizeBytes).to.be.within(1, 8388608);",
+                  "    pm.expect(file.uploadStatus).to.eql('stored');",
+                  "    pm.expect(file.id).to.match(/^[a-f0-9]{24}$/);",
+                  "    const variable = i === 0 ? 'kan82MultiAttachmentId' : 'kan82MultiSecondId';",
+                  "    pm.expect(file.id).to.eql(pm.collectionVariables.get(variable));",
+                  "  });",
+                  "  pm.expect(source.attachments[0].id).not.to.eql(source.attachments[1].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82MultiId}}"
+          }
+        },
+        {
+          "name": "12 Download original PDF - 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Download original PDF returns 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.eql('application/pdf');",
+                  "  pm.expect(pm.response.headers.get('Content-Disposition')).to.match(/^attachment; filename=\"?permission\\.pdf\"?$/);",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "  pm.expect(Number(pm.response.headers.get('Content-Length'))).to.eql(Number(pm.collectionVariables.get('kan82PdfSize')));",
+                  "});",
+                  "// The generated PDF is entirely ASCII, so UTF-8 recovers its exact original bytes.",
+                  "const bytes = new TextEncoder().encode(pm.response.text());",
+                  "const digest = await crypto.subtle.digest('SHA-256', bytes);",
+                  "pm.test('Downloaded original matches the local fixture byte for byte', function () {",
+                  "  pm.expect(bytes.length).to.eql(Number(pm.collectionVariables.get('kan82PdfSize')));",
+                  "  pm.expect(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')).to.eql(pm.collectionVariables.get('kan82PdfSha256'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82PdfId}}/attachments/{{kan82PdfAttachmentId}}/download"
+          }
+        },
+        {
+          "name": "13 Reject duplicate PDF - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject duplicate PDF returns 409', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('SOURCE_DUPLICATE');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/permission.pdf",
+                  "contentType": "application/pdf"
+                },
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Pdf {{kan82Run}}",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "14 Reject missing approval - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject missing approval returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('APPROVAL_REQUIRED');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/permission.pdf",
+                  "contentType": "application/pdf"
+                },
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "title",
+                  "value": "Pdf {{kan82Run}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "15 Reject injected ownership - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject injected ownership returns 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/permission.pdf",
+                  "contentType": "application/pdf"
+                },
+                {
+                  "key": "householdId",
+                  "value": "forbidden",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "16 Reject unsupported file - 415",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject unsupported file returns 415', function () {",
+                  "  pm.response.to.have.status(415);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('UNSUPPORTED_FILE_TYPE');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/unsupported.txt",
+                  "contentType": "text/plain"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "17 Reject corrupt PNG - 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject corrupt PNG returns 422', function () {",
+                  "  pm.response.to.have.status(422);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('FILE_UNREADABLE');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/corrupt.png",
+                  "contentType": "image/png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "18 Reject over 8 MiB - 413",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject over 8 MiB returns 413', function () {",
+                  "  pm.response.to.have.status(413);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('PAYLOAD_TOO_LARGE');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/oversized.pdf",
+                  "contentType": "application/pdf"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "19 Reject fourth attachment - 413",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject fourth attachment returns 413', function () {",
+                  "  pm.response.to.have.status(413);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('PAYLOAD_TOO_LARGE');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/notice.jpg",
+                  "contentType": "image/jpeg"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/flyer.png",
+                  "contentType": "image/png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/permission.pdf",
+                  "contentType": "application/pdf"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/rehearsals.xlsx",
+                  "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "20 Reject attachment from another source - 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject attachment from another source returns 404', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('ATTACHMENT_NOT_FOUND');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/{{kan82PdfId}}/attachments/{{kan82JpegAttachmentId}}/download"
+          }
+        },
+        {
+          "name": "21 Reject invalid origin - 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject invalid origin returns 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('ORIGIN_NOT_ALLOWED');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://invalid.example",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/flyer.png",
+                  "contentType": "image/png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "22 Reject missing authentication - 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reject missing authentication returns 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('UNAUTHENTICATED');",
+                  "  pm.expect(error.message).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.text()).not.to.match(/storageKey|sha256|stackTrace|permission\\.pdf/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sources/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "submissionApproved",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "parentsos-kan82/flyer.png",
+                  "contentType": "image/png"
+                }
+              ]
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
       "name": "Privacy & Account Settings",
       "item": []
     }
@@ -4566,6 +8823,11 @@
   "variable": [
     {
       "key": "gmailConnectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "gmailMonitoringConnectionId",
       "value": "",
       "type": "string"
     },

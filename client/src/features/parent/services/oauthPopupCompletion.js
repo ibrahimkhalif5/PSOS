@@ -21,7 +21,8 @@ export function readOAuthPopupResult(search) {
     !intents.has(intent) ||
     !statuses.has(status) ||
     (code !== undefined && !safeCodePattern.test(code))
-  ) return null
+  )
+    return null
 
   return {
     type: OAUTH_CALLBACK_MESSAGE_TYPE,

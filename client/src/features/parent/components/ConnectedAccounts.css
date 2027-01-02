@@ -1,0 +1,429 @@
+/* Connected accounts and setup */
+
+/* Card */
+.parent-app-shell .integration-card .account-provider-icon {
+  width: 48px;
+  height: 48px;
+}
+.parent-app-shell .integration-card .integration-card-title h2 {
+  margin-bottom: 3px;
+}
+.parent-app-shell .account-status.is-problem {
+  color: var(--warning-red);
+}
+.parent-app-shell .account-status.is-problem i {
+  background: var(--warning-red);
+}
+
+/* One account */
+.acct-connection {
+  margin-top: 17px;
+}
+.acct-connection + .acct-connection {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(70, 117, 130, 0.2);
+}
+.acct-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.acct-identity > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.acct-identity b {
+  color: #343333;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.parent-app-shell .acct-identity .account-action {
+  flex: none;
+  margin: 0;
+}
+
+/* Timeline with ticks */
+.parent-app-shell .connection-setup {
+  gap: 20px;
+  margin-top: 21px;
+}
+.parent-app-shell .setup-steps-track li {
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  color: #343333;
+  font-size: 14px;
+}
+.parent-app-shell .setup-steps-track li + li::before {
+  top: 16px;
+  right: calc(50% + 25px);
+  left: calc(-50% + 25px);
+  height: 3px;
+}
+.parent-app-shell .setup-steps-track i {
+  width: 35px;
+  height: 35px;
+  margin-bottom: 7px;
+  font-size: 15px;
+}
+.parent-app-shell .setup-steps-track .is-problem i {
+  border-color: var(--warning-red);
+  background: var(--warning-red);
+  color: #fff;
+}
+.setup-steps-track small {
+  color: #56625c;
+  font-size: 13px;
+  font-weight: 500;
+}
+.setup-steps-track .is-problem small {
+  color: var(--warning-red);
+}
+
+/* Panel under the timeline */
+.acct-panel {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 18px;
+  background: linear-gradient(150deg, #e6f0f1, #fafcfc);
+}
+.acct-panel.is-summary {
+  gap: 0;
+  padding-bottom: 8px;
+  background: linear-gradient(150deg, #f0f3e4, #fbfcf8);
+}
+.acct-panel.is-waiting {
+  background: linear-gradient(150deg, #fdf1d6, #fdfaf3);
+}
+.acct-panel.is-problem {
+  background: var(--warning-tint);
+}
+.acct-connection + .acct-panel {
+  margin-top: 18px;
+}
+.acct-panel h3,
+.acct-panel h4 {
+  margin: 0;
+  color: #343333;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+.acct-panel h4 {
+  margin-top: 14px;
+  font-size: 14px;
+}
+.acct-panel h3:focus {
+  outline: none;
+}
+.acct-panel h3:focus-visible {
+  border-radius: 4px;
+  outline: 3px solid rgba(60, 143, 156, 0.35);
+  outline-offset: 3px;
+}
+.acct-panel p {
+  margin: 0;
+  color: #4a5652;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.acct-panel p b {
+  overflow-wrap: anywhere;
+}
+.acct-panel .parent-form-message.is-error {
+  color: var(--warning-red);
+}
+.acct-panel .acct-note {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: #fde5b0;
+  color: #5f420a;
+}
+.acct-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.parent-app-shell .acct-panel .account-action {
+  margin: 0;
+}
+.acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 4px;
+}
+.parent-app-shell .acct-panel .text-button,
+.parent-app-shell .acct-another {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #245f68;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.parent-app-shell .acct-panel .text-button:hover,
+.parent-app-shell .acct-another:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.parent-app-shell .acct-another {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+}
+.parent-app-shell .acct-another:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Same button size on the home page setup */
+.parent-app-shell .acct-panel :is(.account-action, .small-parent-button) {
+  min-height: 44px;
+  padding-inline: 19px;
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Not ready yet */
+.acct-panel .small-parent-button:disabled {
+  background: #d3dddb;
+  box-shadow: none;
+  color: #4a5652;
+  cursor: default;
+}
+
+/* Privacy link */
+.parent-app-shell .parent-subpage .integration-privacy-link {
+  margin-top: 20px;
+}
+
+/* Rows */
+.acct-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acct-row {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(70, 117, 130, 0.16);
+}
+.acct-row-text {
+  min-width: 0;
+  flex: 1;
+  color: #343333;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.acct-row-text b {
+  font-weight: 700;
+}
+.acct-row-text small {
+  display: block;
+  color: #56625c;
+  font-size: 13px;
+}
+.acct-row > button {
+  flex: none;
+}
+.acct-show-all {
+  justify-self: start;
+}
+.acct-avatar {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #cfe6e8;
+  color: #1b4f57;
+  font-size: 14px;
+  font-weight: 700;
+}
+.acct-avatar.is-off {
+  background: #dde3e2;
+  color: #3d4a48;
+}
+
+/* Calendar colours, the same as My Calendar */
+.acct-dot {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin: 0 11px;
+  border-radius: 4px;
+}
+.acct-dot.is-color-0 {
+  background: #3c8f9c;
+}
+.acct-dot.is-color-1 {
+  background: #dd9f25;
+}
+.acct-dot.is-color-2 {
+  background: #c47b50;
+}
+.acct-dot.is-color-3 {
+  background: #939859;
+}
+.acct-dot.is-color-4 {
+  background: #8276b2;
+}
+.acct-dot.is-color-5 {
+  background: #6d7a78;
+}
+
+/* On and off switch */
+.acct-switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: #6f7b77;
+  cursor: pointer;
+  transition: background 0.18s ease-out;
+}
+.acct-switch::after {
+  position: absolute;
+  inset: -8px 0;
+  content: '';
+}
+.acct-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.18s ease-out;
+}
+.acct-switch[aria-checked='true'] {
+  background: #467582;
+}
+.acct-switch[aria-checked='true'] i {
+  transform: translateX(20px);
+}
+.acct-switch:focus-visible {
+  outline: 3px solid rgba(60, 143, 156, 0.45);
+  outline-offset: 3px;
+}
+.acct-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Agree box */
+.acct-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 10px 0;
+  color: #343333;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.acct-consent input {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  margin: 1px 0 0;
+  accent-color: #317784;
+}
+
+/* People or inbox */
+.acct-modes {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  margin: 2px 0;
+  padding: 0;
+  border: 0;
+}
+.acct-modes label {
+  display: flex;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1.5px solid #cbd9d7;
+  border-radius: 14px;
+  background: #fff;
+  color: #343333;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.acct-modes label.is-chosen {
+  border-color: #317784;
+}
+.acct-modes label:focus-within {
+  outline: 3px solid rgba(60, 143, 156, 0.35);
+  outline-offset: 2px;
+}
+.acct-modes input {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  margin: 1px 0 0;
+  accent-color: #317784;
+}
+.acct-modes b {
+  font-weight: 700;
+}
+.acct-modes small {
+  display: block;
+  color: #56625c;
+  font-size: 13px;
+}
+
+.acct-leave-out {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+/* Required star */
+.acct-required {
+  color: var(--warning-red);
+}
+
+/* Phone */
+@media (max-width: 600px) {
+  .acct-panel {
+    padding: 15px 14px;
+  }
+  .parent-app-shell .setup-steps-track li {
+    font-size: 13px;
+  }
+  .acct-actions .small-parent-button {
+    width: 100%;
+  }
+}
+
+/* Less movement */
+@media (prefers-reduced-motion: reduce) {
+  .acct-switch,
+  .acct-switch i {
+    transition: none;
+  }
+}

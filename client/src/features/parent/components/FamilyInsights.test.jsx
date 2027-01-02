@@ -37,7 +37,7 @@ describe('Family Insights dashboard section', () => {
     expect(markup).toContain('parent@example.test')
     expect(markup).toContain('href="/parent/calendar"')
     expect(markup).toContain('Shared tasks')
-    expect(markup).toContain('Unavailable')
+    expect(markup).toContain('Coming soon')
     expect(markup).toContain('document analysis are not available')
     expect(markup).not.toContain('AI-generated')
     expect(markup).not.toContain('sample data')

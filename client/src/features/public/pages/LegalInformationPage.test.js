@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { LegalInformationPage } from './LegalInformationPage'
+import { PrivacyPolicyContent } from '../../../components/legal/PrivacyPolicyContent'
+import { TermsOfUseContent } from '../../../components/legal/TermsOfUseContent'
 
 function renderLegal(path, type, state) {
   const parsedPath = new URL(path, 'https://parentsos.test')
@@ -55,5 +57,19 @@ describe('public legal-page navigation', () => {
     expect(terms).toContain('does not currently analyze email message contents')
     expect(privacy).not.toContain('Microsoft Outlook')
     expect(privacy).toContain('does not send family-summary or marketing emails')
+  })
+
+  it.each([
+    ['privacy', PrivacyPolicyContent, 'ParentsOSPrivacyPolicy', 10],
+    ['terms', TermsOfUseContent, 'TermsofUse', 11],
+  ])('shows exactly the %s wording used inside the app, with a topic for each part', (type, Content, title, parts) => {
+    const words = (markup) => markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, '')
+    const page = renderLegal('/legal', type)
+    const article = page.slice(page.indexOf('<article>'), page.indexOf('</article>'))
+    const wording = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Content)))
+
+    expect(words(article)).toBe(`${words(wording).replace(title, '')}BacktoHome`)
+    for (const [, id] of article.matchAll(/<section[^>]* id="([^"]+)"/g)) expect(page).toContain(`href="#${id}"`)
+    expect(article.match(/<section/g)).toHaveLength(parts)
   })
 })

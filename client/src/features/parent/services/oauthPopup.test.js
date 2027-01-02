@@ -215,6 +215,31 @@ describe('central OAuth popup communication', () => {
     expect(browser.clearTimeout).toHaveBeenCalledOnce()
   })
 
+  it('reports a closed window once, straight away, and can bring it to the front', async () => {
+    vi.useFakeTimers()
+    const popup = { closed: false, close: vi.fn(), focus: vi.fn() }
+    const { browser } = createBrowser(popup)
+    const onWindowClosed = vi.fn()
+    const flow = launchOAuthPopup({
+      url: 'https://api.parentsos.test/api/integrations/gmail/authorize',
+      provider: 'gmail',
+      verifyCompletion: vi.fn().mockResolvedValue(false),
+      onWindowClosed,
+    })
+    flow.focus()
+    expect(popup.focus).toHaveBeenCalledOnce()
+    browser.pollPopup()
+    expect(onWindowClosed).not.toHaveBeenCalled()
+    popup.closed = true
+    browser.pollPopup()
+    browser.pollPopup()
+    expect(onWindowClosed).toHaveBeenCalledOnce()
+    flow.focus()
+    expect(popup.focus).toHaveBeenCalledOnce()
+    flow.cancel()
+    await expect(flow.result).resolves.toMatchObject({ status: 'cancelled' })
+  })
+
   it('surfaces provider failure and handles busy, blocked, manually closed, and timed-out popups', async () => {
     const { browser, popup } = createBrowser()
     const flow = launchOAuthPopup({

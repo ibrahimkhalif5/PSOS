@@ -18,7 +18,10 @@ function getSessionStorage() {
   }
 }
 
-export function recordRecentAuthentication(now = Date.now(), storage = getSessionStorage()) {
+export function recordRecentAuthentication(
+  now = Date.now(),
+  storage = getSessionStorage(),
+) {
   if (!storage || !Number.isSafeInteger(now) || now < 0) return false
   try {
     storage.setItem(recentAuthenticationKey, String(now))
@@ -43,26 +46,43 @@ export function hasRecentAuthentication(
       // Route state may still provide the timestamp when session storage is unavailable.
     }
   }
-  if (Number.isSafeInteger(fallbackAuthenticatedAt)) timestamps.push(fallbackAuthenticatedAt)
+  if (Number.isSafeInteger(fallbackAuthenticatedAt))
+    timestamps.push(fallbackAuthenticatedAt)
   return timestamps.some((authenticatedAt) => {
     const age = now - authenticatedAt
-    return Number.isSafeInteger(authenticatedAt) && age >= 0 && age <= ACCOUNT_DELETION_AUTH_WINDOW_MS
+    return (
+      Number.isSafeInteger(authenticatedAt) &&
+      age >= 0 &&
+      age <= ACCOUNT_DELETION_AUTH_WINDOW_MS
+    )
   })
 }
 
 export function getAccountDeletionResumeState(value) {
   if (!value || typeof value !== 'object') return null
-  if (!allowedDeletionScopes.has(value.scope) || !allowedDeletionReasons.has(value.reason)) return null
+  if (
+    !allowedDeletionScopes.has(value.scope) ||
+    !allowedDeletionReasons.has(value.reason)
+  )
+    return null
   return {
     scope: value.scope,
     reason: value.reason,
-    ...(value.reason === 'other' &&
-    typeof value.explanation === 'string' &&
-    value.explanation.length <= 2_000
-      ? { explanation: value.explanation }
-      : {}),
     deletionConfirmed: value.deletionConfirmed === true,
   }
+}
+
+// Google sign-in replaces the session, so deletion may only resume for the account that started it.
+export function getMatchingAccountDeletionResumeState(loginState, signedInUserId) {
+  if (!signedInUserId || signedInUserId !== loginState?.deletionUserId) return null
+  return getAccountDeletionResumeState(loginState.accountDeletionResume)
+}
+
+export function isDifferentDeletionAccount(loginState, signedInUserId) {
+  return (
+    loginState?.forceReauthenticationForDeletion === true &&
+    signedInUserId !== loginState.deletionUserId
+  )
 }
 
 export function getAccountDeletionReauthenticationNavigation(location, deletionState) {
@@ -77,6 +97,7 @@ export function getAccountDeletionReauthenticationNavigation(location, deletionS
         hash: location.hash || '',
       },
       forceReauthenticationForDeletion: true,
+      deletionUserId: deletionState.userId,
       ...(resumeState ? { accountDeletionResume: resumeState } : {}),
     },
   }
@@ -87,7 +108,9 @@ export function requiresCurrentPassword(registrationMethod) {
 }
 
 export function requiresGoogleAccountDeletionReauthentication(error, registrationMethod) {
-  return registrationMethod === 'google' &&
+  return (
+    registrationMethod === 'google' &&
     (error?.code === 'GOOGLE_REAUTHENTICATION_REQUIRED' ||
       error?.code === 'RECENT_AUTHENTICATION_REQUIRED')
+  )
 }

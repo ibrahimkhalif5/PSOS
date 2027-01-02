@@ -34,7 +34,10 @@ export function verifyEmail(token) {
     body: jsonBody({ token }),
   })
   verificationRequests.set(token, request)
-  request.then(() => verificationRequests.delete(token), () => verificationRequests.delete(token))
+  request.then(
+    () => verificationRequests.delete(token),
+    () => verificationRequests.delete(token),
+  )
   return request
 }
 
@@ -45,7 +48,12 @@ export function resendVerificationEmail(email) {
   })
 }
 
-export async function signInWithGoogle({ credential, ageConfirmed, acceptTermsOfService, acceptPrivacyPolicy }) {
+export async function signInWithGoogle({
+  credential,
+  ageConfirmed,
+  acceptTermsOfService,
+  acceptPrivacyPolicy,
+}) {
   const payload = await apiRequest('/api/auth/google', {
     method: 'POST',
     body: jsonBody({
@@ -78,7 +86,9 @@ export async function updateAccountProfile(input) {
     body: jsonBody(input),
   })
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('parentsos:account-updated', { detail: payload.data.user }))
+    window.dispatchEvent(
+      new CustomEvent('parentsos:account-updated', { detail: payload.data.user }),
+    )
   }
   return payload.data.user
 }

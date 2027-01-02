@@ -46,7 +46,7 @@ Create a local environment file from the template:
 Copy-Item .env.example .env
 ```
 
-Set `MONGODB_URI` in `.env` to the approved development MongoDB connection string. Keep `.env` private; it is ignored by Git and must never be committed.
+Set `MONGODB_URI` in `.env` to the approved development MongoDB connection string. Production requires a non-local MongoDB URI. Configure `VITE_API_BASE_URL` at frontend build time with the HTTPS backend origin and set `FRONTEND_ORIGIN` to the deployed frontend origin. Keep `.env` private; it is ignored by Git and must never be committed.
 
 Set `SESSION_SECRET` to a random value of at least 32 bytes. Generate one locally with:
 
@@ -55,6 +55,19 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 ```
 
 Copy the result into `.env`; do not commit or share it. `FRONTEND_ORIGIN` must be the exact frontend origin (scheme, host, and optional port, with no path). It defaults to `http://localhost:3000` outside production; set it explicitly for deployment.
+
+To run the frontend locally at `http://localhost:5173`, start the backend with `FRONTEND_ORIGIN` set for that process and use Vite's port override in a second PowerShell terminal. Run both commands from the repository root.
+
+```powershell
+$env:FRONTEND_ORIGIN = 'http://localhost:5173'
+npm.cmd run dev
+```
+
+```powershell
+npm.cmd --prefix client run dev -- --port 5173
+```
+
+The API stays at `http://localhost:4000`. Use `http://localhost:5173` for the Postman `frontendOrigin` and for frontend links in the private `FRONTEND_VERIFICATION_URL`, `FRONTEND_PASSWORD_RESET_URL` and `FRONTEND_INVITATION_URL` settings when testing those flows.
 
 ### Verify the setup
 
@@ -99,7 +112,13 @@ The health response reports the application status and MongoDB connection state.
 
 ## Email/password registration
 
-`POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires a non-empty `firstName`, `email`, `password` (8–32 characters), `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. `lastName` is optional; missing or blank values are omitted from the stored account. The `201` response shape remains `data.user: { id, email, emailVerified }`; authenticated profiles may omit `lastName`, so clients should compose display names from non-empty name parts. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
+`POST http://localhost:4000/api/auth/register` creates an unverified email/password account. It requires a non-empty `firstName`, `email`, a password that meets the policy below, `ageConfirmed: true`, `acceptTermsOfService: true`, and `acceptPrivacyPolicy: true`. `lastName` is optional; missing or blank values are omitted from the stored account. The `201` response shape remains `data.user: { id, email, emailVerified }`; authenticated profiles may omit `lastName`, so clients should compose display names from non-empty name parts. Use the master Postman collection above and the [local environment template](./postman/ParentSOS%20Local.postman_environment.json) for requests; registration requests are organized under `Authentication > Registration`.
+
+### KAN-80 password policy
+
+Registration and password reset require 8–32 Unicode code points, counted with `Array.from(password).length`. Include at least one Unicode letter (`\p{L}`), one decimal digit (`\p{Nd}`) and one punctuation mark or symbol (`[\p{P}\p{S}]`). Use the `u` flag for these regular expressions. Lowercase letters qualify. Whitespace contributes to length only, and the API preserves the password exactly as entered. Existing email/password accounts can sign in with their original credentials, and Google-only accounts use Google authentication.
+
+Policy failures return `400 VALIDATION_ERROR`. Display the field message from `error.details.password` on registration and `error.details.newPassword` on reset. The message lists the unmet requirements.
 
 The server requires `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION`. These are server-controlled, non-secret configuration values; the API does not accept policy versions from the request. If either is missing, registration returns `503` without hashing or creating an account. Synthetic versions are rejected in production.
 
@@ -161,9 +180,16 @@ Reset links contain a cryptographically random 32-byte token. MongoDB stores onl
 }
 ```
 
-The new password follows registration's existing 8–32 Unicode-character policy. Success returns `200` with `{"message":"Password has been reset successfully."}`. Invalid, expired, and previously consumed links share `400 INVALID_PASSWORD_RESET_TOKEN`; malformed request data returns `400 VALIDATION_ERROR`, excessive requests return `429 PASSWORD_RESET_RATE_LIMITED`, and persistence failures return `500 PASSWORD_RESET_FAILED`. Token consumption, password hash replacement, and deletion of the user's MongoDB-backed sessions occur in one transaction. The user must log in again; reset does not automatically create a session. MongoDB transactions require a replica set or Atlas.
+The new password follows the KAN-80 password policy above. Success returns `200` with `{"message":"Password has been reset successfully."}`. Invalid, expired, and previously consumed links share `400 INVALID_PASSWORD_RESET_TOKEN`; malformed request data returns `400 VALIDATION_ERROR`, excessive requests return `429 PASSWORD_RESET_RATE_LIMITED`, and persistence failures return `500 PASSWORD_RESET_FAILED`. Token consumption, password hash replacement, and deletion of the user's MongoDB-backed sessions occur in one transaction. The user must log in again; reset does not automatically create a session. MongoDB transactions require a replica set or Atlas.
 
 The master Postman collection contains **Authentication > KAN-63 - Forgot Password & Secure Password Reset** with four requests in this order: **Request Password Reset → Complete Password Reset → Reject Old Password → Accept New Password**. Configure the environment variables `baseUrl`, `frontendOrigin`, `kan63TestEmail`, `kan63OldPassword`, `kan63NewPassword`, and `kan63ResetToken` locally; do not add real credentials to the collection. For a manual Resend test, use a verified disposable email/password account routed to the approved test inbox. After initiating the reset request, copy the token from the email into `kan63ResetToken` once, then send the remaining three requests. No real email is sent by automated tests; do not run the first request until ready to initiate the manual test.
+
+For KAN-80, use an isolated development replica set, an approved disposable test inbox and a private Postman environment with `baseUrl=http://localhost:4000` and `frontendOrigin` matching the backend. Run **Authentication > KAN-80 - Password Validation** as follows.
+
+1. Send both **Reject** requests. Expect `400 VALIDATION_ERROR` with `Must include at least one special character.` on `password` or `newPassword`.
+2. Set `kan80TestEmail` to a fresh disposable inbox address. Send **Register with a compliant eight-character lowercase password** and expect `201`. Put its email verification token into `verificationToken` and send **Email Verification > Verify valid token** for `200`.
+3. Set `kan63TestEmail` to that same address and send **Request Password Reset** from the KAN-63 folder for `202`. Put the fresh token in `kan80ResetToken` and send **Complete reset with a compliant eight-character lowercase password** for `200`.
+4. For the login check, set `kan63OldPassword` to `abcdef1!` and `kan63NewPassword` to `uvwxyz2?`. Run **Reject Old Password** and **Accept New Password** in KAN-63 for `401` and `200`. Clear the temporary tokens, credentials and test session cookie after the run. Leave any database cleanup to the authorized owner of the isolated test database.
 
 For local manual testing, point the API at a disposable MongoDB database that supports transactions and configure the reset page URL before starting the backend:
 
@@ -173,7 +199,7 @@ $env:FRONTEND_PASSWORD_RESET_URL = 'http://localhost:3000/reset-password'
 npm run dev
 ```
 
-**Frontend handoff for Ibrahim:** add or use `/reset-password`, read the `token` query parameter, collect and validate a new password with the same 8–32 character policy, and submit `{ "token": token, "newPassword": password }` to `POST /api/auth/reset-password`. Show the generic success/error messages; do not expect an authenticated session after reset. `POST /api/auth/forgot-password` should always show the same confirmation for any syntactically valid email.
+**Frontend handoff for Ibrahim.** Apply the KAN-80 policy to the password fields in registration and `/reset-password`. On reset, read the `token` query parameter and submit `{ "token": token, "newPassword": password }` to `POST /api/auth/reset-password`. Show field-level validation messages and direct the user to sign in again after a successful reset. Keep accepting existing credentials on the login form. `POST /api/auth/forgot-password` should always show the same confirmation for any syntactically valid email.
 
 ## Email login and sessions
 
@@ -221,7 +247,7 @@ For browser clients, send `Content-Type: application/json`, include the session 
 | --- | --- | --- |
 | `POST /api/auth/account-deletion` | `200` with `deletionCompleted: true`; clears the current session cookie | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS`, `403 ORIGIN_NOT_ALLOWED` / `RECENT_AUTHENTICATION_REQUIRED` / `GOOGLE_REAUTHENTICATION_REQUIRED` / `HOUSEHOLD_OWNER_REQUIRED` / `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, `409 SHARED_HOUSEHOLD_DELETION_BLOCKED`, `429 ACCOUNT_DELETION_RATE_LIMITED`, `500 ACCOUNT_DELETION_FAILED` |
 
-This immediate-deletion endpoint is for the current development/testing release and requires the authenticated session; it never accepts a target user ID. Include the session cookie and an authorized `Origin`. Email/password accounts must provide their current password. Google-only accounts must have authenticated with Google as the same session user within the previous five minutes; otherwise the API returns `GOOGLE_REAUTHENTICATION_REQUIRED` and the user must sign in again with that Google account. The existing `scope` (`account` or `household`) and predefined `reason` fields remain accepted for request compatibility. Only an owner may choose household scope; reasons are `not_using_service`, `privacy_concerns`, `technical_issues`, `too_many_notifications`, and `other`. The selected scope, reason, and optional explanation are stored separately from the account record as deletion feedback. Do not include sensitive or identifying details in the explanation.
+This immediate-deletion endpoint is for the current development/testing release and requires the authenticated session; it never accepts a target user ID. Include the session cookie and an authorized `Origin`. Email/password accounts and any account with a password hash must provide their current password. Google-only accounts may omit `currentPassword` or send `""`; they must have a server-verified Google sign-in for the same user and session within the previous five minutes. Otherwise the API returns `403 GOOGLE_REAUTHENTICATION_REQUIRED`. The existing `scope` (`account` or `household`) and predefined `reason` fields remain accepted for request compatibility. Only an owner may choose household scope; reasons are `not_using_service`, `privacy_concerns`, `technical_issues`, `too_many_notifications`, and `other`. The reason is validated but is not retained.
 
 ```json
 {
@@ -229,6 +255,16 @@ This immediate-deletion endpoint is for the current development/testing release 
   "scope": "account",
   "reason": "not_using_service",
   "currentPassword": "<current password for an email/password account>"
+}
+```
+
+For a Google-only account:
+
+```json
+{
+  "confirmDeletion": true,
+  "scope": "account",
+  "reason": "not_using_service"
 }
 ```
 
@@ -245,7 +281,9 @@ Deletion runs transactionally. It removes the user (freeing the unique email for
 
 The development/test deletion is active-database cleanup only. It does not erase database backups or define production retention. MongoDB transactions require a replica set or Atlas. Do not use this endpoint against production or personal accounts.
 
-**Frontend handoff for Ibrahim:** present an explicit confirmation and current-password field for email/password users; require recent sign-in for Google-only users. Send the validated request to `POST /api/auth/account-deletion` with credentials and authorized `Origin`. Show completion only after a `200` response with `deletionCompleted: true`; sign the user out locally. Handle `RECENT_AUTHENTICATION_REQUIRED`, `GOOGLE_REAUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, and `SHARED_HOUSEHOLD_DELETION_BLOCKED`. Do not show or poll a deletion-status endpoint.
+**Frontend handoff for Ibrahim:** present explicit confirmation and request a current password for password accounts. On `GOOGLE_REAUTHENTICATION_REQUIRED`, use the existing Google Identity Services sign-in and send its fresh credential to `POST /api/auth/google` with the same cookie-enabled client. Compare the returned `data.user.id` with the user who initiated deletion: Google sign-in replaces the session, so if the IDs differ, stop and do not send the deletion request. After a match, repeat the confirmed request within five minutes. Send requests with credentials and an authorized `Origin`. Show completion only after `200` and `deletionCompleted: true`; sign the user out locally. Handle `RECENT_AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS`, `COPARENT_ACCOUNT_DELETION_NOT_ALLOWED`, and `SHARED_HOUSEHOLD_DELETION_BLOCKED`. Do not show or poll a deletion-status endpoint.
+
+For manual Google-only testing, use only a disposable Google identity and an isolated local test database: sign in through Google Identity Services, send its credential to `POST /api/auth/google` in the same Postman cookie session, and verify `data.user.id` is the intended disposable account. Follow the guarded Google-only requests in the collection; never delete a personal or production account.
 
 The proposed 30-day account erasure and 90-day backup expiry remain separate client retention-policy decisions; this development/testing endpoint does not claim backup erasure.
 
@@ -347,6 +385,197 @@ Create request example:
 
 The Postman sequence is **Login → (if needed, Create Household) → Add Family Member → List Family Members → Get Family Member → Update Family Member → Delete Family Member**. Postman captures the created ID in `familyMemberId` and uses the login cookie automatically.
 
+## Manual sources (PPRRF 2.5 Phase 1, KAN-6 / KAN-67)
+
+Sources holds original notes and typed documents. Recently Found is reserved for future extracted information. A source starts at `not_started`. Saving it schedules no processing.
+
+### Frontend handoff for Ibrahim
+
+Use the existing login cookie with `credentials: 'include'` or Axios `withCredentials: true`. For local testing use API `http://localhost:4000`, UI `http://localhost:5173` and matching backend `FRONTEND_ORIGIN`. Phase 1 restricts all three calls to the current household owner. The server derives user and household from the session. Responses use `Cache-Control: no-store`.
+
+KAN-30 / KAN-31 require explicit approval for sensitive information. **Provisional safeguard** — ask for approval on every manual submission. Show an initially unchecked control such as “I approve saving this content, including any sensitive information it contains, in ParentSOS.” Reset approval when content changes or a new draft starts. Send boolean `submissionApproved: true` only after this action. Registration consent is separate. The server records approval time and submitter with the original. It performs no sensitive-content classification. Final wording and consent policy require review.
+
+`POST /api/sources` accepts only the following fields. Omit an unused title. Example requests for the two kinds follow.
+
+```json
+{"kind":"note","title":"School notice","text":"Bring a water bottle.","submissionApproved":true}
+```
+
+```json
+{"kind":"typed_document","text":"Field trip\r\nMeet at the entrance.","submissionApproved":true}
+```
+
+- **201** returns `data.source` with `id`, `kind`, optional `title`, `processingStatus` and ISO `createdAt`. Keep the ID for opening the original.
+- **GET /api/sources?limit=20** returns **200** with `data.sources` (summaries) and `data.nextCursor`. Pass the opaque cursor as `cursor` on the next request until it is `null`. Newest first, with ID breaking ties. The default page size is 20 and the allowed range is 1–50.
+- **GET /api/sources/:id** returns **200** with `data.source` including the exact original `text`. Render it as plain text. Keep source content out of client logs, URLs and analytics.
+- **Development limits** are 5,000 Unicode code points for a note, 50,000 for a typed document and 200 for an optional title. Count with `Array.from(value).length`. Reject blank values. Both kinds fit the existing 1 MB JSON ceiling, including escaped Unicode. Oversized JSON returns **413** `PAYLOAD_TOO_LARGE`.
+- **400** `VALIDATION_ERROR` includes field messages in `error.details`, including `submissionApproved`. Malformed JSON returns `INVALID_JSON`. **401** `UNAUTHENTICATED`, **403** `ORIGIN_NOT_ALLOWED` or `HOUSEHOLD_OWNER_REQUIRED`, and **404** `HOUSEHOLD_NOT_FOUND` follow the existing conventions. Missing, invalid and other-household IDs return **404** `SOURCE_NOT_FOUND`.
+- **409** `SOURCE_DUPLICATE` means this household already has the same kind and text after CRLF and CR are converted to LF for comparison only. Title changes do not bypass the check. Case and other whitespace matter. Repeated reminders remain a product decision.
+
+MongoDB transactions require a replica set or Atlas. Source creation and eligible KAN-72 household deletion both write the household document to prevent orphaned sources. Eligible deletion removes household sources in the same transaction. Existing shared-household and reauthentication rules apply. KAN-8 retention, backup handling and individual source deletion remain open. There is no automatic expiration.
+
+### Postman verification
+
+All 15 live requests in **KAN-67 - Manual Source Ingestion** passed with zero failures, errors or skipped tests.
+
+1. Use a disposable owner with an isolated development database. Set the existing `baseUrl` and `frontendOrigin` to the URLs above. Run **Login - Valid Account** and **Get My Household**. If the account has no household, run **Create Household** first.
+2. Run only **KAN-67 - Manual Source Ingestion** in order, keeping cookies enabled. The folder generates a fresh identifier, captures both source IDs and the cursor, and checks the following sequence. Avoid concurrent submissions to that household during pagination.
+   - Create note (201), reject duplicate (409), create typed document (201).
+   - List first page, list next page, read note, read typed document (all 200).
+   - Reject missing approval, blank text, submitted household, invalid kind and invalid cursor (all 400), missing source (404), unapproved origin (403) and missing session (401). The final request disables cookies for that call.
+3. Log out and clear the local `kan67*` collection values after testing. Each run saves two synthetic originals. Database cleanup requires separate authorization. The folder contains no deletion request.
+
+### KAN-82 — private storage and uploads
+
+Use Node 22.13+ and a MongoDB replica set. Keep `PORT=4000` and set `FRONTEND_ORIGIN=http://localhost:5173` for the requested UI. The existing JSON endpoint rejects attachment fields. Upload and download return 503 while storage is disabled.
+
+- `UPLOADS_ENABLED=false` (default) requires no storage settings. When disabled, physical cleanup pauses and MongoDB jobs persist.
+- For development or tests only, set `UPLOADS_ENABLED=true`, `UPLOAD_STORAGE=local` and `UPLOAD_LOCAL_DIRECTORY` to a dedicated absolute path outside every checkout and web root. The parent must exist. Use a trusted, link-free path. Restrict the Windows parent ACL to the service account before use. On Linux use an owner-only directory (0700). Files use generated names and exclusive creation.
+- Production requires `UPLOAD_STORAGE=s3`, `UPLOAD_S3_REGION` (proposed `ca-central-1`) and `UPLOAD_S3_BUCKET` when enabled. Use a dedicated private S3 Standard bucket per environment, Block Public Access, TLS, SSE-S3 and the standard AWS credential chain with a workload role. Limit read, write, delete and applicable version permissions to `parentsos/uploads/`. Verify missing-key versus access-denied responses under the chosen IAM policy. Startup validates settings, without contacting AWS to verify bucket policy or availability. No local fallback.
+
+**Lifecycle.** The authenticated parser streams into private RAM, bounded to three 8 MiB buffers per request. The entire multipart body including overhead must fit in 16 MiB and finish within 60 seconds. Fields may follow files. Only approved and validated input reaches private storage. SHA-256 and length bind the stored original to the scan and download. Failed batches cannot publish partial sources.
+
+**Recovery.** Each object has a MongoDB reservation before writing. Committed eligible account deletion removes sources and queues physical cleanup together. The in-process worker checks the configured location every minute, up to 20 jobs per pass. Pending writes retain their deadline to allow late completion. The provisional 30-minute deadline applies only to unfinished submissions. Expired leases recover automatically. Six attempts with exponential backoff lead to operator review on exhaustion. Inspect failed jobs, active source references, storage location, claim and version before any authorized retry. Never purge by listing a bucket. Drain jobs before changing storage locations. Backup, version retention and residency require client approval.
+
+**Focused lifecycle tests.** Set `PARENTSOS_TEST_MONGOD` to a local `mongod` executable and run `npm test -- src/services/attachmentLifecycle.test.ts`. The integration cases start and remove their own loopback replica set in a temporary directory and skip without the executable setting. Adapter tests use temporary files and mocked S3 only.
+
+### Windows local scanning
+
+Use an up-to-date [official Windows x64 ClamAV ZIP](https://www.clamav.net/downloads) approved for the machine. Verify the download and extract it so the executables and `conf_examples` are directly under `$env:LOCALAPPDATA\ParentSOS\ClamAV`. No service installation, firewall change or public scanner is needed.
+
+1. In PowerShell, create the signature directory and missing [configuration files](https://docs.clamav.net/manual/Usage/Configuration.html). Preserve any existing configuration.
+
+   ```powershell
+   Set-Location "$env:LOCALAPPDATA\ParentSOS\ClamAV"
+   New-Item -ItemType Directory -Force -Path .\database | Out-Null
+   foreach ($name in 'freshclam.conf','clamd.conf') {
+     if (-not (Test-Path -LiteralPath $name)) {
+       Copy-Item -LiteralPath ".\conf_examples\$name.sample" -Destination $name
+     }
+   }
+   (Resolve-Path .\database).Path
+   ```
+
+2. Remove the standalone `Example` directive in **both** files. Set `DatabaseDirectory` to the absolute path printed above in both files. Use the literal path, without PowerShell variables. Ensure `DatabaseMirror database.clamav.net` is active in `freshclam.conf`. In `clamd.conf` enable these directives once, with no other listening addresses. The [INSTREAM protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) has no application authentication. Keep it on loopback.
+
+   ```text
+   TCPSocket 3310
+   TCPAddr 127.0.0.1
+   StreamMaxLength 16M
+   MaxFileSize 32M
+   MaxScanSize 128M
+   MaxFiles 1000
+   MaxRecursion 10
+   AlertExceedsMax yes
+   ScanArchive yes
+   ScanPDF yes
+   ScanXMLDOCS yes
+   ```
+
+3. Initialize signatures and start the daemon in that terminal. Resolve update failures before starting. Maintain current signatures. Confirm [limit alerts](https://github.com/Cisco-Talos/clamav/blob/main/etc/clamd.conf.sample) because the backend can only act on what the daemon reports.
+
+   ```powershell
+   .\freshclam.exe --config-file=.\freshclam.conf
+   if ($LASTEXITCODE -ne 0) { throw 'Signature update failed' }
+   .\clamd.exe --config-file=.\clamd.conf
+   ```
+
+4. From a second PowerShell terminal at the repository root, prepare the fixtures, then check the daemon and a harmless file. Expect a loopback listener, a successful ping and an `OK` scan with exit code 0. These commands use the local [clamdscan client](https://manpages.debian.org/testing/clamdscan/clamdscan.1.en.html).
+
+   ```powershell
+   node --import tsx src/scripts/prepareKan82.ts
+   $clam = "$env:LOCALAPPDATA\ParentSOS\ClamAV"
+   Get-NetTCPConnection -LocalPort 3310 -State Listen | Select-Object LocalAddress, LocalPort
+   & "$clam\clamdscan.exe" "--config-file=$clam\clamd.conf" --ping=5:1
+   & "$clam\clamdscan.exe" "--config-file=$clam\clamd.conf" --stream "$HOME\Postman\files\parentsos-kan82\permission.pdf"
+   ```
+
+5. Start the backend in the second terminal. These process-only settings leave `.env`, existing replica-set configuration and session secrets untouched. Use an isolated development replica set and disposable owner for the runner. If the configured database contains real data, switch to an isolated environment first. The private directory must have a restricted Windows ACL. No separate PDF or Office installation is needed.
+
+   ```powershell
+   $env:NODE_ENV = 'development'
+   $env:PORT = '4000'
+   $env:FRONTEND_ORIGIN = 'http://localhost:5173'
+   $env:UPLOADS_ENABLED = 'true'
+   $env:UPLOAD_STORAGE = 'local'
+   $env:UPLOAD_LOCAL_DIRECTORY = Join-Path $env:LOCALAPPDATA 'ParentSOS\objects'
+   $env:CLAMAV_PORT = '3310'
+   npm.cmd run dev
+   ```
+
+For `503 SCANNER_UNAVAILABLE`, check that signatures loaded, the listener is only on 127.0.0.1, the configured ports match and the synthetic scan completes within 20 seconds. Review daemon errors and size alerts. Do not disable scanning. For `503 STORAGE_UNAVAILABLE`, check upload enablement, storage path permissions, replica-set connectivity and backend restart. Closing the development shell removes the temporary settings.
+
+### Stage B API for Ibrahim
+
+Use the owner session, matching Origin and `credentials: 'include'`. Keep JSON for text alone. For selected or dropped files, send `POST /api/sources/upload` using browser FormData. Let the browser set the multipart boundary.
+
+- Append one to three binary parts under `files`. Supply `kind` as `file` (omit text), `note` or `typed_document` (include original `text` using KAN-67 limits). Optional `title` allows 200 code points. Append `submissionApproved` as the exact string `true` after consent. Reset consent on draft changes. Never send ownership, scan or storage fields.
+- **201** returns `data.source` with summary fields and `attachments[]` containing `id`, `originalFilename`, `verifiedMimeType`, `sizeBytes` and `uploadStatus`. List items include `attachmentCount`. Details include original parent text when present and attachment metadata. Use returned IDs for `GET /api/sources/:id/attachments/:attachmentId/download`. The backend checks both records, verifies one bounded file before streaming and forces attachment disposition. Missing or inaccessible files return 404.
+- **400** `VALIDATION_ERROR` or `APPROVAL_REQUIRED`, **408** `UPLOAD_TIMEOUT`, **409** `SOURCE_DUPLICATE`, **413** `PAYLOAD_TOO_LARGE`, **415** `UNSUPPORTED_FILE_TYPE`, **422** `FILE_UNREADABLE`, `FILE_PASSWORD_PROTECTED` or `FILE_UNSAFE`, **429** `UPLOAD_LIMIT`, **503** `SCANNER_UNAVAILABLE` or `STORAGE_UNAVAILABLE`. Preserve draft text for retry or manual entry. Keep filenames and content out of analytics and logs.
+- PDF.js checks structure, encryption and page access (500 pages maximum). Sharp decodes JPEG/PNG up to 20 million pixels. XLSX support covers XML-only schedules with up to 256 ZIP entries, 16 MiB per expanded entry and 32 MiB expanded total. Embedded media, macros and external relationships are unsupported. Formulas are never evaluated. Structural validation cannot certify malware safety or extraction success.
+- Per process, allow two concurrent uploads and four downloads, with ten upload attempts per user per minute. Document workers have an eight-second deadline. Scans require an explicit full clean result within 20 seconds per file. Review distributed rate controls, memory quotas, scan policy and operational monitoring before deployment.
+
+### FormData examples and downloads
+
+Only build a submission after the parent approves the current files and text. Never set the multipart Content-Type header manually. Change the approval control back to unchecked whenever the draft changes.
+
+```js
+async function upload(files, kind, approved, text, title) {
+  if (!approved) throw new Error('Approval required');
+  const form = new FormData();
+  for (const file of files) form.append('files', file);
+  form.append('kind', kind);
+  if (kind !== 'file') form.append('text', text);
+  if (title) form.append('title', title);
+  form.append('submissionApproved', 'true');
+  const response = await fetch('http://localhost:4000/api/sources/upload', {
+    method: 'POST', credentials: 'include', body: form
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error.code);
+  return payload.data.source;
+}
+
+// Independent examples using files from the browser selection or drop event.
+const original = await upload([pdf], 'file', approval.checked);
+const schedule = await upload([xlsx], 'note', contextApproval.checked,
+  'Use only the Full-Time Junior schedule.', 'Rehearsals');
+```
+
+Use IDs returned by the API. Fetch the download with `credentials: 'include'`, check `response.ok` before reading `response.blob()`, save using the authorized detail's display filename and revoke any temporary object URL. Treat 401 as a sign-in prompt, 403 as an origin or owner access issue and 404 as unavailable. After failure, offer retry or switch to the existing JSON text editor with fresh approval. Never silently resubmit parent text.
+
+### KAN-82 Postman Desktop Free verification
+
+On December 27, 2026, the developer verified local filesystem storage and real ClamAV scanning in Desktop Free. All 22 requests and 23 assertions passed with no failures, errors or skips. Frontend integration and live AWS verification remain pending.
+
+1. Before **each** run, including retries after a partial run, execute this command from the repository root.
+
+   ```powershell
+   node --import tsx src/scripts/prepareKan82.ts
+   ```
+
+   The command refreshes seven synthetic files and prints the path and name of a ready-to-import collection. Its variables contain the run identifier and the original PDF's size and SHA-256. Fresh identifiers inside the PDF and workbook change both file-only hashes. The generator checks its previous files before replacing them. Leave its internal `run.json` receipt in place. Postman never needs that file.
+2. Set the [Desktop working directory](https://learning.postman.com/latest-v-12/docs/getting-started/installation/settings/working-directory) to `$HOME\Postman\files`. Import **`$HOME\Postman\files\parentsos-kan82\KAN-82.postman_collection.json`** after each preparation. Choose the collection named **ParentSOS KAN-82 - <run label>** matching the terminal. Only this local copy has the expected digest for the current files. The master folder supplies its template. Keep files local and leave all relative paths unchanged.
+3. In the existing master collection use **Login - Valid Account** and **Get My Household** for a disposable owner, unless that owner already has an active session. Keep the Desktop cookie jar enabled. Both collections use `http://localhost:4000` and origin `http://localhost:5173`. The generated copy includes these defaults. If an active environment overrides them, choose the matching local environment.
+4. Run **KAN-82 - Secure Household File Uploads** in the new local collection, in order, with **one iteration**, **4000 ms delay** and **no data file**. Allow one minute without previous upload attempts by this owner before starting. The delay respects the ten-attempt window. Avoid persisting responses and run variables.
+5. Expect **22 requests and 23 tests**. The runner captures IDs, checks metadata and parent text, verifies the downloaded PDF against the original local hash and disables cookies only for the final request. If you see the old data-file prompt, select the freshly imported collection.
+
+| Requests | Expected HTTP |
+|---|---|
+| 01–05 PDF, JPEG with note, PNG with document, XLSX, two files with context | 201 |
+| 06–12 List, five details, verified PDF download | 200 |
+| 13 Duplicate PDF | 409 |
+| 14–15 Missing approval, injected household | 400 |
+| 16–17 Unsupported text, corrupt PNG | 415, 422 |
+| 18–19 Over 8 MiB, four attachments | 413 |
+| 20–22 Wrong source/attachment pair, unapproved origin, missing session | 404, 403, 401 |
+
+Log out when finished. Five synthetic sources remain after each successful iteration. No deletion requests are included. Any data removal needs separate authorization. Scanner interruption and second-account checks belong in separate isolated tests.
+
+For the opt-in HTTP harness set `PARENTSOS_TEST_MONGOD` to the local executable and `PARENTSOS_TEST_KAN82_RUNNER=1` in a temporary shell, then run `npm.cmd test -- src/services/attachmentLifecycle.test.ts -t "runs the local KAN-82 collection"`. The harness generates and runs two successive local collections without iteration data against the same isolated owner. It uses the real router, synthetic session identities, a disposable replica set, private temporary storage and deterministic scanner results. Desktop file handling, the real cookie jar and live scanning require a manual run.
+
+Before production, obtain client approval for a private Canadian S3 region, least-privilege roles, encryption, scanning, monitoring, funding, backups, residency and version-aware deletion. Verify those controls in approved infrastructure before release.
+
 ## Co-parent invitations and shared household access
 
 The primary account remains the household owner. The owner may invite one additional adult; invitation expiry is seven days. The invitation stores only a SHA-256 token hash and is single-use. The invited adult must sign in to their own verified account, and the account email must exactly match the invited address. A new invitee can use the existing registration and email-verification APIs before signing in. Sending an email alone does not grant household access.
@@ -439,7 +668,9 @@ For Compass verification, inspect the synthetic account in `users` and its token
 
 ## Gmail connection
 
-Gmail connection is a separate, authenticated OAuth flow, not Google Sign-In. Each connection belongs to one ParentSOS `User`; one Google mailbox can be connected only once, and one ParentSOS user can connect multiple Gmail addresses. The Gmail flow requests only `https://www.googleapis.com/auth/gmail.readonly`. It stores access and refresh tokens encrypted with AES-256-GCM and never returns them. It does not read message bodies or attachments.
+**KAN-83 verification.** Follow the [F1 Windows and Postman Desktop Free procedure](./KAN83_LIVE_TEST.md) for one sequence on ports 4000 and 5173. Use the new **KAN-83 F1 - Controlled Gmail verification** folder (27 requests). Earlier per-stage folders remain available for individual checks. Never run the entire master collection. The worker has database-wide scope across eligible connections. A test mailbox variable alone cannot isolate it.
+
+Gmail connection is a separate, authenticated OAuth flow, not Google Sign-In. Each connection belongs to one ParentSOS `User`; one Google mailbox can be connected only once, and one ParentSOS user can connect multiple Gmail addresses. The Gmail flow requests only `https://www.googleapis.com/auth/gmail.readonly`. It stores access and refresh tokens encrypted with AES-256-GCM and never returns them. Connection setup reads no message bodies or attachments. Stage D permits separate approved, on-demand access.
 
 Configure these values in the ignored local `.env`:
 
@@ -466,15 +697,11 @@ Google testing-mode refresh tokens for external apps can expire after seven days
 
 ### Local browser verification
 
-The local test page is a development-only helper served on `localhost`; it is not part of the production Express app. Keep the backend running with `npm run dev`, then in a second PowerShell window run:
+For the current local configuration, serve the development OAuth page on `http://localhost:5173` using [the F1 browser command](./KAN83_LIVE_TEST.md#3-browser-postman-and-mailbox-selection) with `FRONTEND_ORIGIN=http://localhost:5173` and backend port 4000. The older standalone script uses port 3000.
 
-```powershell
-node scripts/serve-gmail-oauth-test.mjs
-```
+Open `http://localhost:5173`, enter a verified ParentSOS test account and its password, choose **Gmail** or **Google Calendar**, then select **Sign in and continue to Google**. The page sends credentials only in the JSON login body; it does not put credentials or cookies in URLs or save them. The browser stores the HttpOnly session cookie, redirects through Google consent/account selection, and returns to a safe connection summary. To inspect connections in that same browser, open `http://localhost:4000/api/integrations/gmail/connections` or `http://localhost:4000/api/integrations/calendar/connections`. Each callback requires the same browser session that started its OAuth flow.
 
-Open `http://localhost:3000`, enter a verified ParentSOS test account and its password, choose **Gmail** or **Google Calendar**, then select **Sign in and continue to Google**. The page sends credentials only in the JSON login body; it does not put credentials or cookies in URLs or save them. The browser stores the HttpOnly session cookie, redirects through Google consent/account selection, and returns to a safe connection summary. To inspect connections in that same browser, open `http://localhost:4000/api/integrations/gmail/connections` or `http://localhost:4000/api/integrations/calendar/connections`. Each callback requires the same browser session that started its OAuth flow.
-
-This helper expects `FRONTEND_ORIGIN=http://localhost:3000`. For production, separately hosted sites may encounter browser third-party-cookie restrictions; see the session guidance above and use a same-site custom domain or same-origin reverse proxy.
+For production, separately hosted sites may encounter browser third-party-cookie restrictions; see the session guidance above and use a same-site custom domain or same-origin reverse proxy.
 
 ### Gmail API contract
 
@@ -483,12 +710,12 @@ All operations except the callback require the authenticated ParentSOS session c
 | Method and path | Success | Errors |
 | --- | --- | --- |
 | `GET /api/integrations/gmail/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`, `500 GMAIL_AUTHORIZATION_FAILED` |
-| `GET /api/integrations/gmail/callback` | `200` safe completion HTML; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 GMAIL_AUTHORIZATION_CANCELLED`, `400 GMAIL_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 GMAIL_OAUTH_FAILED`, `502 GMAIL_OAUTH_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/gmail/callback` | `200` with safe `data.connection` metadata for the standard flow, or safe completion HTML with a popup ID; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 GMAIL_AUTHORIZATION_CANCELLED`, `400 GMAIL_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `500 GMAIL_OAUTH_FAILED`, `502 GMAIL_OAUTH_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/gmail/connections` | `200` with `{ "data": { "connections": [...] } }` | `401 UNAUTHENTICATED`, `500 GMAIL_CONNECTIONS_FAILED` |
 | `GET /api/integrations/gmail/connections/:id/labels?search=inbox` | `200` with matching label metadata | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
-| `DELETE /api/integrations/gmail/connections/:id` | `204`; attempts Google revocation and always removes the local connection | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_DISCONNECT_FAILED` |
+| `DELETE /api/integrations/gmail/connections/:id` | `204`; removes the local connection before attempting Google revocation | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_DISCONNECT_FAILED` |
 
-Connection summaries contain `id`, `email`, `status` (`connected` or `reconnect_required`), `createdAt`, and `updatedAt`. The list request in the master Postman collection captures the first connection ID into a collection variable for the labels and disconnect requests. OAuth consent itself must be completed in a browser, not by pasting a code into Postman. Postman has its own cookie jar: run **Login - Valid Account** there before **List Gmail Connections → Get Gmail Labels → Disconnect Gmail Connection**. This accesses the same account data but does not share the browser cookie.
+Connection summaries contain `id`, `email`, `status` (`connected` or `reconnect_required`), `createdAt`, and `updatedAt`. The Postman list request selects a single unambiguous connection. Multiple accounts require a private local `gmailTestMailbox` match. OAuth consent itself must be completed in a browser, not by pasting a code into Postman. Postman has its own cookie jar: run **Login - Valid Account** there before **List Gmail Connections → Get Gmail Labels → Disconnect Gmail Connection**. This accesses the same account data but does not share the browser cookie.
 
 Expired or revoked authorization detected during Gmail API calls marks the connection `reconnect_required`; start the browser authorization flow again to restore access. Disconnect removes local access even if Google revocation is unavailable. Tests mock Google and persistence; live OAuth requires the Google credentials and test user above.
 
@@ -500,28 +727,304 @@ These APIs use the session cookie `parentsos.sid` and resolve the Gmail connecti
 | --- | --- | --- |
 | `GET /api/integrations/gmail/connections/:id/senders?search=school&limit=25` | `200` with `{ "data": { "senders": [{ "name": "School Office", "email": "office@school.example" }], "nextPageToken": "..." } }` | `400 VALIDATION_ERROR` / `INVALID_GMAIL_PAGE_TOKEN`, `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_SENDERS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`; unexpected database failures can return `500 GMAIL_SENDERS_FAILED` |
 | `GET /api/integrations/gmail/connections/:id/labels?search=inbox` | `200` with matching existing label metadata; an empty search returns all available labels | `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED` |
-| `GET /api/integrations/gmail/connections/:id/preferences` | `200` with `{ "data": { "preferences": { "senderEmails": [], "labelIds": [], "connectionStatus": "connected" } } }` | `401 UNAUTHENTICATED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `500 GMAIL_PREFERENCES_FAILED` |
-| `PUT /api/integrations/gmail/connections/:id/preferences` | `200` with saved `data.preferences` | `400 VALIDATION_ERROR` / `INVALID_GMAIL_LABEL_IDS`, `401 UNAUTHENTICATED`, `403 ORIGIN_NOT_ALLOWED`, `404 GMAIL_CONNECTION_NOT_FOUND`, `409 GMAIL_RECONNECT_REQUIRED`, `429 GMAIL_RATE_LIMITED`, `502 GMAIL_LABELS_FAILED`, `503 GMAIL_INTEGRATION_NOT_CONFIGURED`, `500 GMAIL_PREFERENCES_FAILED` |
 
-Preference updates replace both arrays and accept empty arrays to clear a selection. Sender emails are normalized to lowercase and duplicates removed; label IDs must be valid IDs returned by that connected Gmail account. If authorization is expired, existing preferences remain available from GET. A PUT with selected label IDs requires Gmail access to validate them and returns `409 GMAIL_RECONNECT_REQUIRED` when reconnect is needed; a PUT with `labelIds: []` can still explicitly clear/update preferences without contacting Gmail. Reconnection changes only connection status and does not erase preferences.
+### KAN-83 Stage A - monitoring authorization (KAN-11)
 
-Example PUT body:
+Use the authenticated session cookie, `credentials: 'include'`, backend `http://localhost:4000` and UI / `FRONTEND_ORIGIN` `http://localhost:5173`. Keep sender discovery and label search separate from monitoring. Each account has its own settings. Never submit owner or household IDs. Preference writes and both monitoring endpoints enforce the existing origin check.
+
+| Endpoint | Successful response |
+| --- | --- |
+| `GET /api/integrations/gmail/connections/:id/preferences` | 200 with `data.preferences` |
+| `PUT /api/integrations/gmail/connections/:id/preferences` | 200 with the saved `data.preferences` |
+| `GET /api/integrations/gmail/connections/:id/monitoring` | 200 with `data.monitoring` including the effective selections for review |
+| `PUT /api/integrations/gmail/connections/:id/monitoring` | 200 with the updated `data.monitoring` |
+
+**Save preferences.** Send both approved arrays. Each optional blocked array retains its stored value when omitted. An explicit `[]` clears that array. Missing legacy block lists read as empty. Use at most 100 entries per array. Submit a single bare address per sender, with no display name. Addresses are trimmed, lowercased and deduplicated. Label IDs are case-sensitive. Newly introduced IDs are checked against this connection. Replace the example IDs with labels from that mailbox.
 
 ```json
 {
-  "senderEmails": [
-    "office@school.example",
-    "updates@daycare.example"
-  ],
-  "labelIds": ["INBOX", "Label_123"]
+  "senderEmails": ["office@school.example"],
+  "labelIds": ["Label_123"],
+  "blockedSenderEmails": ["other@school.example"],
+  "blockedLabelIds": ["Label_456"]
 }
 ```
 
-For future monitoring, sender and label selection use **union** semantics: a message is eligible when its normalized sender is selected **or** it has at least one selected label. Empty sender and label arrays match nothing and never mean “monitor the whole inbox.” This feature only saves preferences; it does not monitor messages or retrieve their content.
+Example preferences response
 
-The Postman sequence is **Authentication → Login - Valid Account → Gmail Integration → List Gmail Connections → Get Gmail Labels → Search Gmail Senders → Search Gmail Labels → Save Gmail Preferences → Get Gmail Preferences → Update Gmail Preferences → Clear Gmail Preferences**. The first request captures `gmailConnectionId`; use a connected account and the Postman cookie jar. `INBOX` and the `.example` sender addresses in the requests are synthetic. Clear preferences before disconnecting if you want to preserve the account for future testing.
+```json
+{"data":{"preferences":{"senderEmails":["office@school.example"],"labelIds":["Label_123"],"blockedSenderEmails":["other@school.example"],"blockedLabelIds":["Label_456"],"connectionStatus":"connected","revision":2}}}
+```
 
-Frontend handoff: use sender search with optional `search`, bounded `limit`, and continuation `pageToken`; render `name`/`email` and allow manual sender entry. Search labels with `search`, render matching `id`/`name`, and let users select multiple items. Load saved chips/selections from GET and save the complete arrays through PUT. Show empty results distinctly from errors; on `409 GMAIL_RECONNECT_REQUIRED`, preserve locally displayed selections and prompt the user to reconnect before selecting labels. `429 GMAIL_RATE_LIMITED` is retryable. No tokens or message content are returned.
+**Review and approve.** Load monitoring after saving preferences and when switching accounts. Display all four lists for that specific connection. New and existing connections start disabled with `approvedAt: null`. Only the connection owner who also owns a household can enable. A co-parent can manage their own Gmail account and disable monitoring. Membership grants no access to another person's connection.
+
+Use an initially unchecked approval control. Send the exact revision and policy version returned with the reviewed scope. Reset approval on edits or account changes. Enabling checks the current Gmail grant and all selected labels via the labels API, including a grant check for sender-only selections.
+
+```json
+{"enabled":true,"monitoringApproved":true,"revision":2,"policyVersion":"gmail-monitoring-v1"}
+```
+
+Example monitoring response after approval
+
+```json
+{
+  "data": {
+    "monitoring": {
+      "enabled": true,
+      "connectionStatus": "connected",
+      "revision": 3,
+      "policyVersion": "gmail-monitoring-v1",
+      "approvedAt": "2026-12-27T15:00:00.000Z",
+      "scope": {
+        "senderEmails": ["office@school.example"],
+        "labelIds": ["Label_123"],
+        "blockedSenderEmails": ["other@school.example"],
+        "blockedLabelIds": ["Label_456"]
+      }
+    }
+  }
+}
+```
+
+**Disable immediately** with `{"enabled":false}`. No Gmail call, household check or revision is required. Local disconnect deletes the connection before attempting Google revocation. Reauthorization preserves preferences on an existing record and requires new monitoring approval. Detected revocation clears approval and sets `reconnect_required`.
+
+**Authorization boundary.** The connection revision advances on scope changes, explicit clearing, approval changes and grant changes. Saving the same nonempty selections preserves it. A missing legacy revision is zero. Approval stores the server time, user, household, approved selections, revision and technical policy version. Adding an approved source, removing a block or clearing all approvals disables monitoring. Reductions keep the existing time boundary while invalidating old work. Future intake must verify the current owner, household, connection, revision and active approval, and reject provider receipt times before approval. Require a single unambiguous sender mailbox and complete message labels. Blocks win across categories, then an exact sender **or** any approved label qualifies. Empty selections match nothing.
+
+Google OAuth, monitoring approval and sensitive-content processing approval are separate. This stage defines no final consent wording, sensitive-content permission, synchronization, ingestion, attachment processing or retention policy.
+
+**Errors.** Handle `400 VALIDATION_ERROR` for missing approval, invalid fields, empty activation or conflicts (including retained blocks), and `400 INVALID_GMAIL_LABEL_IDS` for unknown IDs. A missing session returns 401, disallowed origin or ineligible owner 403, and missing or foreign connection 404. On `409 GMAIL_MONITORING_CHANGED` reload and request a fresh review. On `409 GMAIL_RECONNECT_REQUIRED` prompt for reconnection. Handle 429 throttling, 502 provider failure, 503 missing configuration and 500 internal errors without automatic consent retries.
+
+**Postman Desktop Free.** Use a disposable household owner and an empty test Gmail connection authorized through the browser. Log in separately in Postman. Set `baseUrl`, `frontendOrigin` and set `gmailTestMailbox` privately, then list connections to populate `gmailMonitoringConnectionId`. Send the five **KAN-83** requests individually. Save synthetic preferences, review disabled scope, approve only that test scope, disable and clear the test selections. Expect 200 throughout and a server timestamp only while approved. Stop before approval if the account or selections differ. The existing Gmail folder includes disconnect. Avoid running that folder as cleanup.
+
+### KAN-83 Stage B - Gmail Source persistence (KAN-11)
+
+**Internal contract.** `persistGmailSource` in `src/services/gmailSources.ts` accepts trusted job context plus one provider metadata candidate. There is no new endpoint or worker. The service checks the current owner, household, connection, approval, exact revision, receipt boundary and Stage A sender/label rules. It writes both the connection and household in the insert transaction so concurrent permission changes or deletion force a retry or rejection. Results are `created`, `duplicate` or `ineligible`. Validation and infrastructure errors abort the operation.
+
+**Source schema.** `gmail_email` requires private `gmail` provenance. It contains the original connection ID, owner-scoped mailbox digest, message ID, optional thread ID, receipt time, match category, approval and monitoring revisions, availability and optional MIME part references. A part ID identifies an inline part when no separate attachment ID exists. References carry no scan verdict, filename, body, subject, sender, raw MIME or bytes. Availability starts as `referenced` and can represent `unavailable`. Access always depends on current authorization. Processing remains `not_started`. Manual approval, text, title and KAN-82 stored attachments are forbidden on this kind.
+
+**Uniqueness and privacy.** Reuse the unique `(householdId, dedupeKey)` index. The `gmail:v1:` key hashes the owner ID, stable mailbox digest and case-sensitive Gmail message ID with SHA-256. The mailbox digest uses the owner and normalized, provider-confirmed Gmail address. It is pseudonymous and stable across same-address reconnections. Address renames or reassignment need a future identity policy. A duplicate never returns, changes or reauthorizes the original. A disconnected reference stays bound to its original connection. The household pagination and sparse unique storage-key indexes are unchanged. No TTL was added.
+
+**Sync state.** Each GmailConnection can contain one private `syncState` subdocument. The connection ID already enforces uniqueness. Monitoring approval owns the activation time, owner, household and approved scope. The parent owns the current revision. Optional progress includes `checkpointAt`, `lastSuccessfulAt`, a decimal string `historyId`, failure count, sanitized failure category and retry time. Activation initializes fresh state. Reductions preserve progress under the original approval. Disable, expansion, revocation and OAuth renewal clear it. Disconnect and transactional account deletion remove it with the connection. Stage C adds bounded checkpoint advancement and a per-connection lease.
+
+**Compatibility.** Manual create and upload endpoints cannot submit Gmail records. Stage D extends owner-visible list and detail responses with minimal Gmail metadata and keeps provider-backed downloads separate from stored files.
+
+**Isolated checks.** Set `PARENTSOS_TEST_MONGOD` to a local executable and run `npm test -- src/models/GmailSource.test.ts src/services/gmailSources.test.ts src/services/attachmentLifecycle.test.ts`. The two integration suites each spawn and verify a loopback replica set in their own temporary directory, then stop it and remove the fixtures. Without the executable setting those integration cases skip. No application database is used.
+
+### KAN-83 Stage C - manually triggered Gmail synchronization
+
+Use the ParentSOS session cookie, `Origin: http://localhost:5173` and backend `http://localhost:4000`. Both operations enforce the existing origin policy, return `Cache-Control: no-store` and accept no query parameters or work settings. Only the connection owner who also owns the approved household can run sync. A missing or foreign connection returns 404. Status reads never call Gmail.
+
+| Operation | Contract |
+| --- | --- |
+| `POST /api/integrations/gmail/connections/:id/sync` | Send no body or `{}`. Runs one synchronous bounded request. 200 includes the outcome, including partial progress. |
+| `GET /api/integrations/gmail/connections/:id/sync-status` | 200 with the same safe summary. Possible states are `disabled`, `reconnect_required`, `idle`, `running`, `partial`, `complete` and `failed`. |
+
+Example POST body and example 200 payload for either operation
+
+```json
+{}
+```
+
+```json
+{
+  "data": {
+    "sync": {
+      "status": "partial",
+      "lastSuccessfulAt": "2026-12-27T15:00:00.000Z",
+      "eligible": 3,
+      "registered": 2,
+      "duplicates": 1,
+      "hasMore": true,
+      "failure": null,
+      "failureCount": 0,
+      "workerEnabled": true,
+      "trigger": "manual",
+      "paused": false,
+      "nextRunAt": "2026-12-27T15:00:32.000Z",
+      "retryAt": null
+    }
+  }
+}
+```
+
+Counts describe the latest request, with zero counts during a running claim. `lastSuccessfulAt` starts null and changes only after a complete window. When `hasMore` is true on a successful POST, the enabled worker schedules continuation. With the worker off, send another POST manually. An overlapping run returns 409. Calls never start an asynchronous job. Mail arriving after the fixed upper boundary belongs to a subsequent window, even when `hasMore` is false.
+
+**Provider requests.** Existing `gmail.readonly` only. With approval at the start of the synthetic interval [1767225600123, 1767229200000) ms, one sender and two labels generate three independent `users.messages.list` searches. Each uses `userId=me`, `fields=messages(id),nextPageToken`, `includeSpamTrash=false`, at most 10 results and an opaque page token only on continuation.
+
+```json
+[
+  {"q":"from:\"office@school.example\" after:1767225601 before:1767229200"},
+  {"q":"after:1767225601 before:1767229200","labelIds":["Label_1"]},
+  {"q":"after:1767225601 before:1767229200","labelIds":["Label_2"]}
+]
+```
+
+Searches are generated from validated settings only. Ambiguous search syntax is rejected. Candidate IDs are deduplicated within each request. Each distinct candidate uses `users.messages.get` with the following parameters.
+
+```json
+{"userId":"me","id":"synthetic_1","format":"metadata","metadataHeaders":["From"],"fields":"id,internalDate,labelIds,payload(headers(name,value))"}
+```
+
+The provider filter rounds the lower bound down and the upper bound up to seconds, with a strict floor at approval rounded up. Locally require exact epoch milliseconds within the approved half-open interval, one unambiguous From mailbox and Stage A eligibility. Spam, trash and blocks win. No thread reads, subjects, snippets, recipients, bodies, MIME data or attachment references are requested. Stage B stores minimal eligible provenance. Its unique index handles repeated candidates across requests. Stage D exposes eligible references through the Sources API.
+
+**Server limits.** Positive integer settings are optional. Invalid limits fail before any message request.
+
+| Setting | Default | Maximum |
+| --- | ---: | ---: |
+| `GMAIL_SYNC_WINDOW_MINUTES` | 1440 | 10080 |
+| `GMAIL_SYNC_MAX_PAGES` | 8 | 50 |
+| `GMAIL_SYNC_MAX_CANDIDATES` | 40 | 200 |
+| `GMAIL_SYNC_CONCURRENCY` | 3 | 5 |
+| `GMAIL_SYNC_TIMEOUT_MS` | 20000 | 60000 |
+
+**Recovery.** Windows progress oldest first, starting at the current approval time. With automatic polling disabled, later windows overlap by the smaller of one minute and 10% of the configured window. See Stage E for enabled recovery. Never move the checkpoint by a message timestamp. Embedded private state pins the window, revision, query position and next page token. Each completed page can resume independently. Only completion of every search advances the checkpoint. A failed page can replay safely. A replacement lease fences stale writes. Disabling, disconnect, account deletion, approval changes and preference revisions invalidate stale work. Token refresh is conditional on the live claim and existing credentials. An omitted refresh token is preserved.
+
+**Errors.** Standard `error.code` and `error.message` apply. 400 rejects parameters, 401 requires login and 403 denies origin or household access. For 409, inspect the code before retrying. Review monitoring when disabled, changed or invalid. Wait for `GMAIL_SYNC_BUSY`, reconnect for `GMAIL_RECONNECT_REQUIRED`, or repeat after `GMAIL_SYNC_PAGE_RESET` restarts the affected search within its pinned window. Deleted messages are skipped. Quota failures return 429, interactive transient reads retry at most once before 502, missing configuration returns 503, and deadline expiry returns 504. Interrupted leases expire. Database cleanup and HTTP completion can take longer than the provider deadline.
+
+**Postman Desktop Free, future verification only.** Use a disposable owner and test mailbox. Log in, run **Gmail Integration / List Gmail Connections**, then send individual requests. A single mailbox selects the sync target. For multiple mailboxes, set `gmailTestMailbox` privately to the exact intended address and list again. Selection is also required to populate the Stage A monitoring target. Check the reviewed scope and explicitly approve only test senders or labels. The Stage C folder never activates monitoring. Send synthetic messages after approval with approved, blocked and unrelated examples. Run **Run one bounded Gmail sync** then **Get Gmail sync status**. Check 200, expected counts, continuation and no additional registrations on replay. Disable monitoring and clear only disposable selections. Avoid the disconnect request unless specifically authorized. No source deletion policy is implied.
+
+### KAN-83 Stage D - Gmail content and attachment access
+
+**Frontend handoff for Ibrahim.** Use the session cookie with `credentials: 'include'`, backend `http://localhost:4000` and UI / `FRONTEND_ORIGIN` `http://localhost:5173`. All operations require the current household owner. Gmail access also requires that same adult's original active connection, matching mailbox, active approval, household, original approval revision and exact monitoring revision. No new Google scope is needed.
+
+| Endpoint | 200 response |
+| --- | --- |
+| `GET /api/sources?limit=20` | Mixed, cursor-paginated `data.sources` and `data.nextCursor`. Gmail visibility is filtered before pagination. |
+| `GET /api/sources/:id` | `data.source` with minimal metadata. Neither GET grants access or fetches provider content. |
+| `POST /api/sources/:id/content-approval` | Save or withdraw per-message approval. Send the authorized Origin and JSON body. |
+| `GET /api/sources/:id/content` | On-demand plain text and unverified attachment information after approval. |
+| `GET /api/sources/:id/attachments/:attachmentId/download` | Authenticated binary attachment after validation and a clean scan. Use the opaque ID from the content response. |
+
+**List and detail.** Existing note, typed document and file response shapes are unchanged. For `gmail_email`, render a generic label and the receipt time. The connection ID is the same ParentSOS identifier as in List Gmail Connections. No provider ID, subject, snippet, filename or body appears here. A null attachment count means unknown until opened. Example list and detail responses follow.
+
+```json
+{"data":{"sources":[{"id":"640000000000000000000001","kind":"gmail_email","connectionId":"640000000000000000000002","receivedAt":"2026-12-27T14:30:00.000Z","availability":"referenced","contentApproved":false,"processingStatus":"not_started","createdAt":"2026-12-27T14:31:00.000Z","attachmentCount":null}],"nextCursor":null}}
+```
+
+```json
+{"data":{"source":{"id":"640000000000000000000001","kind":"gmail_email","connectionId":"640000000000000000000002","receivedAt":"2026-12-27T14:30:00.000Z","availability":"referenced","contentApproved":false,"processingStatus":"not_started","createdAt":"2026-12-27T14:31:00.000Z"}}}
+```
+
+**Provisional approval.** Ask for a separate affirmative action for this message and its attachments. Never approve on page load or infer consent from OAuth, monitoring, login or another email. Do not preselect the control. The product team still needs to approve final wording and any standing sensitive-content permission. No permission for AI or sharing is implied.
+
+Example POST body and response
+
+```json
+{"contentApproved":true}
+```
+
+```json
+{"data":{"approval":{"id":"640000000000000000000001","contentApproved":true}}}
+```
+
+Send `{"contentApproved":false}` to withdraw. Clear displayed text and attachment state on withdrawal, account switch, authorization failure or logout. A private approval ID, server timestamp and revision are bound to the immutable source identity. Replacement or withdrawal invalidates in-flight reads. Repeated reads of this message are allowed while that approval and its scope remain valid. Changes to preference scope advance the monitoring revision, so earlier Gmail records are hidden even on reductions. A duplicate sync or reconnect never rebinds them. A future policy for reviewing older references remains open.
+
+**Read content.** Only request after approval and an intentional open. Example 200 response
+
+```json
+{
+  "data": {
+    "content": {
+      "id": "640000000000000000000001",
+      "display": {
+        "subject": "KAN83 M1 manual",
+        "senderName": "Maple School",
+        "senderEmail": "office@school.example",
+        "sentAt": "2026-12-27T14:29:00.000Z",
+        "receivedAt": "2026-12-27T14:30:00.000Z",
+        "matchedBy": "sender"
+      },
+      "text": "KAN-83 synthetic notice",
+      "attachments": [{
+        "id": "g_0123456789abcdef0123456789abcdef",
+        "displayName": "kan83-test.pdf",
+        "contentType": "application/pdf",
+        "sizeBytes": 832,
+        "status": "unverified"
+      }]
+    }
+  }
+}
+```
+
+Render `text` as a plain React text node with preserved whitespace. Never inject HTML, auto-link, fetch remote resources or log content. Null means no readable body within limits. Attachment statuses are `unverified`, `unsupported`, `too_large`, `unavailable` and `calendar`. Only offer downloads for `unverified`. Display names and declared types are informational. Calendar files receive no parsing or actions. Use authenticated fetch for downloads and release any local blob URL immediately after use. Keep content out of persistent browser storage, analytics and exception reports.
+
+**Provider and resource limits.** Check current local access and read minimal From, label and receipt metadata before one restricted FULL message and again before release. Verify identity and Stage A eligibility, including blocks, spam and trash. The FULL field mask selects message ID, labels and bounded MIME part headers, types, names, references and data. Gmail can include inline file bytes. These stay in request memory. Opening never fetches separate named files. Up to two external text-body parts may be requested. Plain text is preferred, with HTML converted to inert text using the existing SAX parser and supported charsets decoded via TextDecoder. No conversation, remote image or link is fetched.
+
+**Approved display fields.** Render `data.content.display` as untrusted plain text. Never use HTML injection or log, persist or cache the response. The server reads only top-level Subject, From and Date for display from the existing FULL result. It uses the normalized sender address from the required eligibility check. A name is accepted only for that same mailbox. This address does not authenticate the sender. Missing or ambiguous eligibility information still blocks release.
+
+- `subject`, `senderName` and `sentAt` can be null. Use a generic subject, fall back to the address and omit the sent date when absent. Duplicate or unsafe headers are ignored. Display limits are 500 for subject and 200 for name after decoding. The sent time accepts conventional mail dates with numeric offsets or UT, UTC or GMT. Render ISO timestamps in the user's time zone and label `receivedAt` as received.
+- `matchedBy` is the original match category (`sender`, `label` or `both`). No label names, recipient lists, raw headers or Gmail IDs are included. List and detail remain minimal even after approval. Clear display fields on withdrawal or loss of access. The Stage D content request and controlled request 17 check this contract without saving header values.
+
+**Short frontend verification for display metadata (pending).** The earlier 27-request live run covered the original content contract. For a future authorized check use a signed-in owner, a controlled connected mailbox with active monitoring and one identifiable synthetic Gmail Source. Use the frontend or individual API calls. The numbered F1 folder enforces sequence order.
+
+1. Find the intended reference by connection and receipt time. Confirm list and detail omit `display`. For an unapproved test message, GET content should return 403 without data.
+2. With explicit permission for that message only, POST `{"contentApproved":true}` to `/api/sources/:id/content-approval`. GET `/api/sources/:id/content` and expect 200. Compare the subject, sender, sent and received times and match category with the fixture. Verify plain-text rendering, nullable fallbacks where applicable and unchanged text and attachment behavior.
+3. Withdraw that test approval with `{"contentApproved":false}`. Clear the view and verify that another content GET returns 403 without data. Record only pass/fail results. Do not export headers or cookies.
+
+- Stream limits apply before JSON decoding, including errors. Allow 64 KiB for metadata, 12 MiB each for FULL and a requested file, and a 26 MiB request budget reserved by response ceiling. An oversized envelope can prevent opening the message.
+- Limit MIME depth to 8, parts to 100, headers per part to 200 and decoded text input to 256 KiB. The provider deadline is 45 seconds. Allow two active content operations per process and one per user. Database and response completion can add time.
+- A download re-reads the authorized message and resolves its opaque part ID. PDF, JPEG, PNG and XLSX require at most 8 MiB, matching type, signature and structural checks, then a clean ClamAV scan of the exact bytes. Start local clamd as documented for KAN-82. Gmail downloads require no local file store or S3. No manual three-file cap applies. Responses use no-store, attachment disposition and nosniff. No raw body, MIME, filename or binary is added to the database.
+
+**Failures.** Handle 400 validation, 401 unauthenticated, 403 ownership/origin or `CONTENT_APPROVAL_REQUIRED`, 404 inaccessible source or missing part, 409 `GMAIL_ACCESS_CHANGED` or `GMAIL_RECONNECT_REQUIRED`, and 410 `GMAIL_MESSAGE_UNAVAILABLE` for a missing original. A reference is no guarantee of provider availability. GET requests do not create approvals or persist availability changes. Credential refresh and detected revocation still apply. File errors use 413 size, 415 type, 422 unreadable/password-protected/unsafe and 503 scanner unavailable. For 429 throttling, 502 provider failure or 504 timeout, offer a later retry without granting new permission. Example rejection
+
+```json
+{"error":{"code":"CONTENT_APPROVAL_REQUIRED","message":"Explicit approval is required for this message."}}
+```
+
+**Postman Desktop Free, future manual check only.** Use a disposable owner and explicitly selected `gmailTestMailbox` via List Gmail Connections. Follow Stages A and C with one new synthetic email containing `KAN-83 synthetic notice` and a benign `kan83-test.pdf`. Keep monitoring enabled for this test. Run Stage D requests individually. The listing requires one matching Gmail reference on a single page. Review its receipt time and verify the initial 403. Only for the intended fixture, edit the approval request's null value to true locally and send once. Leave the collection default unchanged. Expect 200 for approval, content and scanned PDF. Withdraw approval, verify denial again if desired, then disable monitoring and clear disposable preferences. No Gmail original is changed or deleted.
+
+**Sources screen guidance**
+
+- For optional written context with uploads, use multipart `note` or `typed_document` with `text` and one to three repeated `files` fields. A file-only submission accepts an optional title and omits text. There is no separate per-file description. Gmail may have multiple attachments. Use each current opaque ID independently.
+- A Gmail reference with `availability: referenced` can become inaccessible. An unknown count is not zero. Treat `unverified` as requiring a validated and scanned download. Disable download for `unsupported`, `too_large`, `unavailable` and `calendar`. A `text/calendar` or `.ics` part is identified on approved open. Show an invitation indicator only. Structured invitation parsing belongs to future PPRRF 2.6 work. No Calendar event is created or changed.
+- Preserve unsaved drafts on validation or upload errors. Clear stale content after 403, 404, 409 or 410. Review the specific error before prompting for approval, reconnect or a retry. Failed uploads have no saved Source history. A provider 410 does not update stored availability.
+- **KAN-8 remains open.** No individual Source deletion or automatic Source expiry exists. Disconnect stops intake and hides affected references. Manual text and stored files have separate account cleanup. The proposed 30-day raw email period is unconfirmed. Decide retention and deletion of references, files, future extracted items, backups and suppression of re-ingestion with the client. Consent wording, co-parent visibility and notification behavior remain open.
+
+### KAN-83 Stage E - Automatic Gmail metadata discovery
+
+The backend starts the worker only when enabled and connected to MongoDB. Importing the Express app starts no timers. Each enabled process handles **all eligible connections in its database**. Only current household owners with connected Gmail, explicit current approval and a nonempty approved selection can sync. The worker uses the Stage C list and metadata calls. It never reads full messages, downloads attachments, grants content approval or changes Gmail. Stage D consent remains separate.
+
+**Configuration** (also in `.env.example`). Times are milliseconds. Invalid values fail startup.
+
+| Setting | Default | Accepted values |
+| --- | ---: | --- |
+| `GMAIL_SYNC_WORKER_ENABLED` | false | true or false |
+| `GMAIL_SYNC_INTERVAL_MS` | 900000 | 60000 to 86400000 |
+| `GMAIL_SYNC_TICK_MS` | 15000 | 5000 to 60000 |
+| `GMAIL_SYNC_CONTINUATION_MS` | 30000 | 10000 to polling interval |
+| `GMAIL_SYNC_WORKER_CONCURRENCY` | 2 | 1 to 5 simultaneous connections per process |
+| `GMAIL_SYNC_BATCH_SIZE` | 8 | 1 to 50 connections per pass |
+| `GMAIL_SYNC_RETRY_LIMIT` | 4 | 0 to 10 retries after the first failure |
+| `GMAIL_SYNC_BACKOFF_MS` | 60000 | 10000 to 3600000 |
+| `GMAIL_SYNC_MAX_BACKOFF_MS` | 3600000 | base backoff to 86400000 |
+| `GMAIL_SYNC_LEASE_GRACE_MS` | 10000 | 1000 to 60000 beyond the request timeout |
+| `GMAIL_SYNC_LOOKBACK_MS` | 3600000 | 60000 to 86400000 |
+| `GMAIL_SYNC_SHUTDOWN_MS` | 5000 | 500 to 30000 for the worker to drain |
+
+**Scheduling and recovery.** The partial `gmail_monitoring_due` index orders connected approvals by due time and ID. Existing unscheduled approvals are due on the first pass. Each batch gives each selected connection one bounded slice. The next pass waits a tick after completion. Startup, ticks and scheduled delays use jitter up to 10% of the corresponding interval. Manual and automatic runs share an atomic lease. Claims store expiry as the fallback due time. Restart preserves schedules and pinned pages. SIGINT and SIGTERM stop intake, abort active requests and wait up to the worker deadline. Expired claims cannot publish or release a replacement lease.
+
+With the worker enabled, both paths revisit up to the configured lookback before the last completed boundary, capped at half a window and clipped at approval. Duplicate matches are expected. Later arrivals enter the next window. Indexing or label changes beyond that overlap can be missed. Gmail search uses whole seconds, so rounding approval forward can exclude messages in the first fractional second. This is bounded polling without History or Pub/Sub.
+
+**Reading sync status.** `workerEnabled` describes the responding server. `trigger` records the current or latest run (`manual`, `automatic` or null). `nextRunAt` is the earliest scheduled time. Actual completion depends on the next available batch. It can be null during a run, before the first claim, while paused or when the worker or monitoring is off. Successful partial work resumes after the continuation delay. Logs contain startup, aggregate batch counts and generic operational warnings.
+
+- Expiring tokens refresh when possible. A detected invalid grant or lost permissions clears monitoring and returns `reconnect_required`. Sync can distinguish `authorization` from `insufficient_permissions`. Reconnect and review monitoring again. KAN-79 can use the existing reconnect state. No notification email is sent.
+- Check `failure`, `failureCount` and `paused` even if `hasMore` is true. Quota, network and timeout failures back off exponentially with jitter up to the configured cap. The worker makes no immediate retry. `retryAt` is the provider's Retry-After floor for either path and may extend beyond that cap. An interrupted run can resume after shutdown or lease expiry.
+- Exhausted retries or configuration failures pause automatic attempts. Repair the cause, then use one successful manual sync to resume. Invalid selections or stale access require a fresh review. Disable clears scheduling immediately, disconnect removes the connection and account deletion removes it transactionally.
+
+### KAN-83 Stage F2 - Integration verification
+
+The backend implements monitoring and preferences, metadata-only discovery, private references, per-message approval, on-demand scanned downloads and opt-in polling. The pre-display baseline passed 696 tests in 75 files, including four disposable replica-set suites. Typecheck, build and whitespace checks passed.
+
+The developer confirmed all 27 Postman Desktop requests, including expected denials, using synthetic messages in an existing controlled Gmail mailbox. The mailbox was not empty or dedicated. Live checks covered Google OAuth, monitoring approval, sender and label precedence, unrelated mail exclusion, manual sync, deduplication, Source listing and detail, per-message approval and withdrawal, text retrieval, automatic polling and monitoring deactivation.
+
+Request 18 initially returned 404. The opaque ID now binds the Source, MIME path and part ID. Only the latest authorized Gmail read supplies the external attachment ID for download. The live PDF download passed real ClamAV scanning and both Postman and independent PowerShell SHA-256 checks. See the [live test guide](./KAN83_LIVE_TEST.md).
+
+**Boundary decision.** Gmail documents [second-based search dates](https://developers.google.com/workspace/gmail/api/guides/filtering) and [millisecond internalDate](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages). A broader query could return pre-approval IDs. Screening them by receipt time would require requesting their metadata. Keep the initial provider lower bound rounded forward and recheck exact times locally. Overlap repairs delayed indexing within its window but cannot repair that first fractional second. Never substitute an unbounded historical scan.
+
+**Frontend handoff.** Authenticate on the owner session. Review the exact preferences and server revision before activating. Reload on a stale revision, show reconnect and retry states, identify individual references by receipt time and explicitly collect per-message approval. Support withdrawal and display content as plain text. Keep the distinction between a Gmail reference and a stored manual attachment. A real preference change can hide prior references. Repeating the same nonempty selection, including a reordered set, preserves the revision and approvals.
+
+**Still open.** Client decisions cover consent wording, retention, earlier revisions, co-parent access and notification policy. KAN-79 delivery is separate. Deployment requires a transaction-capable MongoDB, provisioned indexes including `gmail_monitoring_due` and Source uniqueness, private OAuth and encryption keys, production OAuth verification, current private scanner signatures, quota and concurrency sizing across instances, and observation of pauses and retries. Keep automatic polling off until approved. Neither KAN-83 nor PPRRF 2.5 is signed off.
 
 ## Summary preferences
 
@@ -860,7 +1363,7 @@ All endpoints require the authenticated ParentSOS session cookie (`parentsos.sid
 | --- | --- | --- |
 | `GET /api/integrations/calendar/authorize` | `302` redirect to Google consent/account selection | `401 UNAUTHENTICATED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/authorize-write` | `302` to explicit incremental Google consent for `calendar.events` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED` / `CALENDAR_WRITE_ALREADY_AUTHORIZED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED`, `500 CALENDAR_AUTHORIZATION_FAILED` |
-| `GET /api/integrations/calendar/callback` | `200` safe completion HTML; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED` / `CALENDAR_WRITE_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `403 CALENDAR_WRITE_SCOPE_MISSING`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
+| `GET /api/integrations/calendar/callback` | `200` with safe `data.connection` metadata for the standard flow, or safe completion HTML with a popup ID; correlates to the initiating popup, posts status only, closes, or uses the same-origin bridge | `400 INVALID_OAUTH_STATE`, `400 CALENDAR_AUTHORIZATION_CANCELLED` / `CALENDAR_WRITE_AUTHORIZATION_CANCELLED`, `400 CALENDAR_AUTHORIZATION_CODE_MISSING`, `401 UNAUTHENTICATED`, `403 CALENDAR_WRITE_SCOPE_MISSING`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_OAUTH_FAILED`, `502 CALENDAR_OAUTH_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections` | `200` with connection summaries and selected IDs | `401 UNAUTHENTICATED`, `500 CALENDAR_CONNECTIONS_FAILED` |
 | `GET /api/integrations/calendar/connections/:id/calendars` | `200` with available calendar `id`, `summary`, `primary`, `timeZone`, and `accessRole` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `409 CALENDAR_RECONNECT_REQUIRED`, `502 CALENDARS_LIST_FAILED`, `503 CALENDAR_INTEGRATION_NOT_CONFIGURED` |
 | `GET /api/integrations/calendar/connections/:id/selected-calendars` | `200` with `{ "data": { "calendarIds": ["primary"] } }` | `401 UNAUTHENTICATED`, `404 CALENDAR_CONNECTION_NOT_FOUND`, `500 CALENDAR_SELECTION_FAILED` |
@@ -990,7 +1493,7 @@ For KAN-71 deletion, use the same authenticated session, selected writable conne
 
 ## Current milestone
 
-The current milestone is PPRRF 2.3/2.4 (December 4, 2026). The backend foundation, email/password and Google Identity Services sign-in with MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only retrieval plus explicitly authorized event create/update APIs are implemented. KAN-70 event creation and updating were manually verified live through Postman per the user; Google sign-in, other provider flows, and credential persistence across logins/backend restarts remain pending manual verification. KAN-71 single-event Calendar deletion and KAN-72 immediate active-database deletion for eligible isolated accounts are implemented; deletion remains blocked for co-parent accounts and owners with another accepted adult. Backup erasure, background synchronization, and email-body processing are not implemented.
+The PPRRF 2.3/2.4 milestone dates to December 4, 2026. The backend foundation, email/password and Google Identity Services sign-in with MongoDB-backed sessions, email verification, household APIs, family-member CRUD, owner-managed co-parent invitations/shared household access, Gmail OAuth, and Google Calendar read-only retrieval plus explicitly authorized event create/update APIs are implemented. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for current manual verification and remaining checks. KAN-71 single-event Calendar deletion and KAN-72 immediate active-database deletion for eligible isolated accounts are implemented; deletion remains blocked for co-parent accounts and owners with another accepted adult. Backup erasure remains open. For PPRRF 2.5 Gmail metadata polling and approved on-demand content access, see KAN-83 Stages D and E above.
 
 ## Approved architecture
 

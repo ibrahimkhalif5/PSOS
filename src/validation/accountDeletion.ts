@@ -9,7 +9,6 @@ export interface AccountDeletionRequestInput {
   confirmDeletion: true;
   scope: AccountDeletionScope;
   reason: AccountDeletionReason;
-  explanation?: string;
   currentPassword?: string;
 }
 
@@ -39,7 +38,6 @@ export function validateAccountDeletionRequestInput(
     'confirmDeletion',
     'scope',
     'reason',
-    'explanation',
     'currentPassword'
   ]);
   if (Object.keys(input).some((field) => !allowedFields.has(field))) {
@@ -59,9 +57,6 @@ export function validateAccountDeletionRequestInput(
   const currentPassword = input.currentPassword;
   const validCurrentPassword =
     typeof currentPassword === 'string' ? currentPassword : undefined;
-  const explanation = input.explanation;
-  const validExplanation =
-    typeof explanation === 'string' ? explanation.trim() : undefined;
   if (input.confirmDeletion !== true) {
     errors.confirmDeletion = 'Explicit deletion confirmation is required.';
   }
@@ -70,24 +65,6 @@ export function validateAccountDeletionRequestInput(
   }
   if (validReason === undefined) {
     errors.reason = 'Select a valid deletion reason.';
-  }
-  if (
-    explanation !== undefined &&
-    (typeof explanation !== 'string' ||
-      explanation.length > 2_000 ||
-      !explanation.trim())
-  ) {
-    errors.explanation =
-      'Provide a non-empty explanation within the supported length.';
-  } else if (validReason === 'other' && validExplanation === undefined) {
-    errors.explanation = 'Explain why you are leaving.';
-  } else if (
-    validReason !== undefined &&
-    validReason !== 'other' &&
-    validExplanation !== undefined
-  ) {
-    errors.explanation =
-      'An explanation can only be provided for the other reason.';
   }
   if (
     currentPassword !== undefined &&
@@ -111,9 +88,6 @@ export function validateAccountDeletionRequestInput(
       confirmDeletion: true,
       scope: validScope,
       reason: validReason,
-      ...(validExplanation === undefined
-        ? {}
-        : { explanation: validExplanation }),
       ...(validCurrentPassword === undefined
         ? {}
         : { currentPassword: validCurrentPassword })

@@ -1,0 +1,197 @@
+/* Bell */
+.parent-app-shell .parent-notification-button {
+  width: 44px;
+  height: 44px;
+}
+.parent-app-shell .parent-notification-button > .notification-count {
+  top: 1px;
+  right: 0;
+  width: auto;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--warning-red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+}
+
+/* Panel */
+.parent-app-shell .notification-panel {
+  width: 380px;
+  max-height: min(560px, calc(100vh - 110px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  animation: notification-open 0.16s ease-out;
+}
+@keyframes notification-open {
+  from {
+    transform: translateY(-6px);
+  }
+}
+.notification-panel header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: 1px solid #e6ecea;
+  background: #fff;
+}
+.notification-panel h2 {
+  margin: 0;
+  color: #343333;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.parent-app-shell .notification-panel button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #245f68;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.parent-app-shell .notification-panel button:hover {
+  background: none;
+  color: #17454c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.notification-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One notification */
+.parent-app-shell .notification-row {
+  display: flex;
+  gap: 15px;
+  padding: 15px 20px;
+  color: #4a5652;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-decoration: none;
+}
+.notification-panel li + li {
+  border-top: 1px solid #e6ecea;
+}
+.parent-app-shell .notification-row.is-new {
+  background: #eaf4f4;
+}
+.parent-app-shell a.notification-row:hover {
+  background: #dfecec;
+  color: #4a5652;
+}
+.notification-panel a:focus-visible,
+.notification-panel button:focus-visible {
+  border-radius: 6px;
+  outline: 3px solid #317784;
+  outline-offset: -3px;
+}
+.notification-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #317784;
+  color: #fff;
+}
+.is-clash .notification-icon,
+.is-reconnect .notification-icon {
+  background: var(--warning-red);
+}
+.is-joined .notification-icon {
+  background: #626b2e;
+}
+.is-expired .notification-icon {
+  background: #8a6212;
+}
+.notification-text {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.notification-text b {
+  color: #343333;
+  font-weight: 700;
+}
+.notification-text small {
+  display: block;
+  margin-top: 3px;
+  color: #5d6864;
+  font-size: 13px;
+}
+
+/* Empty, or could not load */
+.parent-app-shell .notification-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 18px 20px;
+  color: #5d6864;
+  font-size: 14px;
+}
+.parent-app-shell div.notification-note {
+  padding: 6px 20px;
+}
+.notification-panel ul + .notification-note {
+  border-top: 1px solid #e6ecea;
+}
+
+/* Loading */
+.is-loading .notification-icon,
+.is-loading i {
+  background: #e6ecea;
+}
+.is-loading i {
+  display: block;
+  width: 80%;
+  height: 12px;
+  margin-top: 6px;
+  border-radius: 6px;
+}
+.is-loading i + i {
+  width: 40%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parent-app-shell .notification-panel {
+    animation: none;
+  }
+}
+
+/* Phone */
+@media (max-width: 600px) {
+  .parent-app-shell .notification-wrap {
+    position: static;
+  }
+  .parent-app-shell .notification-panel {
+    top: calc(100% + 8px);
+    right: 0;
+    left: 0;
+    width: auto;
+  }
+}

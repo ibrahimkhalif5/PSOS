@@ -12,7 +12,8 @@ function getEventCountLabel(calendarState) {
     calendarState.status === 'not-connected' ||
     calendarState.status === 'reconnect-required' ||
     calendarState.status === 'no-calendars'
-  ) return '—'
+  )
+    return '—'
   if (calendarState.status === 'no-events') return '0'
   if (calendarState.status !== 'events') return '—'
   return `${calendarState.events.length}${calendarState.hasMore ? '+' : ''}`
@@ -33,11 +34,13 @@ function formatProviderDate(value, timeZone, options) {
 
 export function formatFamilyInsightsEventDate(event) {
   if (event?.start?.dateTime) {
-    return formatProviderDate(event.start.dateTime, event.start.timeZone, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }) || 'Date unavailable'
+    return (
+      formatProviderDate(event.start.dateTime, event.start.timeZone, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      }) || 'Date unavailable'
+    )
   }
   const date = parseEventDate(event)
   return date
@@ -172,8 +175,8 @@ export function getFamilyInsightsMetrics(dashboard, calendarState) {
     {
       id: 'tasks',
       label: 'Shared tasks',
-      value: 'Unavailable',
-      detail: 'Action Center is not available yet',
+      value: 'Coming soon',
+      detail: 'In your Action Centre',
     },
   ]
 }

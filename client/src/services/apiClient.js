@@ -1,14 +1,8 @@
-export function resolveApiBaseUrl(
-  configuredBaseUrl,
-  isDevelopment,
-  sameOriginFallback,
-) {
+export function resolveApiBaseUrl(configuredBaseUrl, isDevelopment, sameOriginFallback) {
   const configured = configuredBaseUrl?.trim() || sameOriginFallback
   if (!configured) {
     if (isDevelopment) return 'http://localhost:4000'
-    throw new Error(
-      'VITE_API_BASE_URL must be configured for production.'
-    )
+    throw new Error('VITE_API_BASE_URL must be configured for production.')
   }
 
   let url
@@ -20,8 +14,7 @@ export function resolveApiBaseUrl(
 
   const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   const isAllowedProtocol =
-    url.protocol === 'https:' ||
-    (isDevelopment && localHost && url.protocol === 'http:')
+    url.protocol === 'https:' || (isDevelopment && localHost && url.protocol === 'http:')
 
   if (
     !isAllowedProtocol ||
@@ -33,7 +26,7 @@ export function resolveApiBaseUrl(
     (!isDevelopment && localHost)
   ) {
     throw new Error(
-      'VITE_API_BASE_URL must be a safe HTTPS backend origin in production.'
+      'VITE_API_BASE_URL must be a safe HTTPS backend origin in production.',
     )
   }
 
@@ -51,40 +44,60 @@ export function apiUrl(path) {
   return `${apiBaseUrl}${path}`
 }
 
-export async function apiRequest(path, options = {}) {
+async function sendRequest(path, options) {
   const url = apiUrl(path)
+  // The browser must set the multipart boundary itself for file uploads.
+  const isJsonBody =
+    options.body && !(typeof FormData !== 'undefined' && options.body instanceof FormData)
   let response
   try {
     response = await fetch(url, {
       ...options,
       credentials: 'include',
       headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(isJsonBody ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
       },
     })
-  } catch {
-    throw new Error('We couldn’t connect to ParentSOS. Please try again later.')
+  } catch (reason) {
+    if (reason?.name === 'AbortError') throw reason
+    throw new Error('We couldn’t connect to ParentsOS. Please try again later.', {
+      cause: reason,
+    })
   }
 
-  const payload = response.status === 204 ? {} : await response.json().catch(() => ({}))
   if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
     const apiError = payload.error
     const error = new Error(
       (typeof apiError === 'object' && apiError?.message) ||
-      (typeof apiError === 'string' && apiError) ||
-      payload.message ||
-      'The request could not be completed. Please try again.',
+        (typeof apiError === 'string' && apiError) ||
+        payload.message ||
+        'The request could not be completed. Please try again.',
     )
     error.status = response.status
     error.code = typeof apiError === 'object' ? apiError?.code : undefined
     error.details = typeof apiError === 'object' ? apiError?.details : undefined
-    if (response.status === 401 && error.code === 'UNAUTHENTICATED' && typeof window !== 'undefined') {
+    if (
+      response.status === 401 &&
+      error.code === 'UNAUTHENTICATED' &&
+      typeof window !== 'undefined'
+    ) {
       window.dispatchEvent(new CustomEvent('parentsos:session-expired'))
     }
     throw error
   }
-  return payload
+  return response
+}
+
+export async function apiRequest(path, options = {}) {
+  const response = await sendRequest(path, options)
+  return response.status === 204 ? {} : response.json().catch(() => ({}))
+}
+
+export async function apiDownload(path, options = {}) {
+  const response = await sendRequest(path, options)
+  return response.blob()
 }
 
 export function jsonBody(value) {

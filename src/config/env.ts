@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { mongo } from 'mongoose';
 
 dotenv.config();
 
@@ -17,20 +18,15 @@ export function getMongoDBUri(
   }
 
   if (nodeEnvironment === 'production') {
-    let mongoUrl: URL;
+    let hosts: readonly { host?: string }[];
     try {
-      mongoUrl = new URL(uri);
+      hosts = new mongo.MongoClient(uri).options.hosts;
     } catch {
       throw new Error('MONGODB_URI must be a valid MongoDB connection URL.');
     }
 
-    const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(
-      mongoUrl.hostname
-    );
-    if (
-      !['mongodb:', 'mongodb+srv:'].includes(mongoUrl.protocol) ||
-      localHost
-    ) {
+    const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+    if (hosts.some(({ host }) => !host || localHosts.has(host))) {
       throw new Error(
         'MONGODB_URI must use a non-local MongoDB host in production.'
       );

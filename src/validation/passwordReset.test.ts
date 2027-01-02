@@ -3,6 +3,7 @@ import {
   validatePasswordResetCompletionInput,
   validatePasswordResetRequestInput
 } from './passwordReset.js';
+import { validateRegistrationInput } from './registerUser.js';
 
 const validToken = Buffer.alloc(32, 7).toString('base64url');
 
@@ -38,6 +39,25 @@ describe('password reset validation', () => {
       success: true,
       value: { token: validToken, newPassword: 'new-password-63' }
     });
+  });
+
+  it('counts Unicode code points and preserves whitespace in new passwords', () => {
+    const password = ` é١😀${'a'.repeat(27)} `;
+    expect(password.length).toBe(33);
+    expect(Array.from(password)).toHaveLength(32);
+
+    expect(validateRegistrationInput({
+      firstName: 'Test',
+      email: 'parent@example.test',
+      password,
+      ageConfirmed: true,
+      acceptTermsOfService: true,
+      acceptPrivacyPolicy: true
+    })).toMatchObject({ success: true, value: { password } });
+    expect(validatePasswordResetCompletionInput({
+      token: validToken,
+      newPassword: password
+    })).toEqual({ success: true, value: { token: validToken, newPassword: password } });
   });
 
   it.each([

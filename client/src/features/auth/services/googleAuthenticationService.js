@@ -11,11 +11,13 @@ export async function authenticateGoogleCredential({
   try {
     const result = await signInWithGoogle({
       credential,
-      ...(consentAccepted ? {
-        ageConfirmed: true,
-        acceptTermsOfService: true,
-        acceptPrivacyPolicy: true,
-      } : {}),
+      ...(consentAccepted
+        ? {
+            ageConfirmed: true,
+            acceptTermsOfService: true,
+            acceptPrivacyPolicy: true,
+          }
+        : {}),
     })
     if (!result?.user?.id || typeof result.isNewUser !== 'boolean') {
       return { status: 'failed' }
@@ -63,17 +65,17 @@ export function getGoogleAuthenticationErrorMessage(status) {
     case 'invalid-credential':
       return 'Google could not verify this sign-in. Select Continue with Google to get a fresh credential.'
     case 'account-conflict':
-      return 'This email belongs to an existing ParentSOS sign-in method. Sign in with that method; account linking is not available.'
+      return 'This email belongs to an existing ParentsOS sign-in method. Sign in with that method; account linking is not available.'
     case 'unavailable':
       return 'Google sign-in is temporarily unavailable. Please try again later.'
     case 'configuration-error':
       return 'Google sign-in is not configured correctly. Please contact support.'
     case 'profile-incomplete':
-      return 'Your Google profile needs a first name before ParentSOS can create an account.'
+      return 'Your Google profile needs a first name before ParentsOS can create an account.'
     case 'network-error':
-      return 'We could not connect to ParentSOS. Check your connection and try again.'
+      return 'We could not connect to ParentsOS. Check your connection and try again.'
     case 'session-failed':
-      return 'Google was verified, but ParentSOS could not confirm your signed-in session. Please try again.'
+      return 'Google was verified, but ParentsOS could not confirm your signed-in session. Please try again.'
     default:
       return 'Google sign-in could not be completed. Please try again.'
   }

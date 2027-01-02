@@ -1,25 +1,99 @@
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
-import { PrivacyPolicyContent } from '../../../components/legal/PrivacyPolicyContent'
-import { TermsOfUseContent } from '../../../components/legal/TermsOfUseContent'
-import { getContextualBackLabel, getSafeInternalLocation } from '../../../services/navigationContext'
+// Privacy Policy and Terms of Use
+import { useLocation, useSearchParams } from 'react-router-dom'
+import {
+  Ban,
+  Check,
+  Eye,
+  FileText,
+  Handshake,
+  Link2,
+  LockKeyhole,
+  Mail,
+  MessageCircle,
+  MonitorSmartphone,
+  RefreshCw,
+  Scale,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  UserRound,
+  UsersRound,
+  Wallet,
+} from 'lucide-react'
+import { PrivacyPolicyLink } from '../../../components/legal/PrivacyPolicyLink'
+import { privacySections } from '../../../components/legal/privacySections'
+import { getTermsSections } from '../../../components/legal/termsSections'
+import {
+  getContextualBackLabel,
+  getSafeInternalLocation,
+} from '../../../services/navigationContext'
+import { LegalDocument } from './LegalDocument'
+
+const termsSections = getTermsSections(<PrivacyPolicyLink />)
+const documents = {
+  privacy: {
+    heading: 'ParentsOS Privacy Policy',
+    name: 'Privacy Policy',
+    sections: privacySections,
+    sectionIds: privacySections.map(({ id }) => id),
+    icons: [
+      UserRound,
+      FileText,
+      SlidersHorizontal,
+      Eye,
+      Link2,
+      LockKeyhole,
+      Check,
+      Mail,
+      RefreshCw,
+      MessageCircle,
+    ],
+    listIcons: [
+      [UserRound, 'teal'],
+      [UsersRound, 'yellow'],
+      [Link2, 'terracotta'],
+      [MessageCircle, 'olive'],
+      [MonitorSmartphone, 'teal'],
+    ],
+  },
+  terms: {
+    heading: 'Terms of Use',
+    name: 'Terms of Use',
+    sections: termsSections,
+    sectionIds: termsSections.map(({ id }) => id),
+    icons: [
+      Handshake,
+      UserRound,
+      Sparkles,
+      Link2,
+      Ban,
+      Wallet,
+      UsersRound,
+      FileText,
+      Trash2,
+      ShieldCheck,
+      Scale,
+    ],
+  },
+}
 
 export function LegalInformationPage({ type }) {
-  const isPrivacy = type === 'privacy'
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const queryReturnTo = searchParams.get('returnTo')
-  const returnTo = getSafeInternalLocation(location.state?.returnTo || queryReturnTo, '/')
-  const returnState = location.state?.returnState
-  const returnLabel = getContextualBackLabel(returnTo)
-  const returnLink = <Link to={returnTo} state={returnState}>{returnLabel}</Link>
+  const returnTo = getSafeInternalLocation(
+    location.state?.returnTo || searchParams.get('returnTo'),
+    '/',
+  )
+
+  // The key starts a fresh page when a visitor goes from one document to the other.
   return (
-    <section className="legal-page">
-      <div className="container legal-copy">
-        <Link to={returnTo} state={returnState} className="button privacy-return-button"><ArrowLeft size={16} /> {returnLabel}</Link>
-        {isPrivacy ? <PrivacyPolicyContent /> : <TermsOfUseContent />}
-        <p className="legal-return-link">{returnLink}</p>
-      </div>
-    </section>
+    <LegalDocument
+      key={type}
+      {...documents[type === 'privacy' ? 'privacy' : 'terms']}
+      returnTo={returnTo}
+      returnState={location.state?.returnState}
+      returnLabel={getContextualBackLabel(returnTo)}
+    />
   )
 }

@@ -14,7 +14,7 @@ describe('AIAnalysisPage', () => {
 
     expect(markup).toContain('<h1>AI Analysis</h1>')
     expect(markup).toContain('NOT AVAILABLE YET')
-    expect(markup).toContain('Document upload, secure storage, and text extraction are not available')
+    expect(markup).toContain('Text extraction is not available')
     expect(markup).toContain('cannot analyze documents or show analysis results')
     expect(markup).toContain('a protected analysis endpoint, and a configured AI provider')
     expect(markup).not.toContain('<input')

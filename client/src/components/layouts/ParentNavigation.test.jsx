@@ -7,10 +7,10 @@ import ParentLayout from './ParentLayout'
 const expectedNavigation = [
   ['Home', '/parent/dashboard'],
   ['My Calendar', '/parent/calendar'],
-  ['Shared Tasks', '/parent/actions'],
+  ['Action Centre', '/parent/actions'],
   ['My Family', '/parent/family'],
   ['Connected Accounts', '/parent/accounts'],
-  ['Documents & Forms', '/parent/documents'],
+  ['Sources', '/parent/sources'],
   ['AI Analysis', '/parent/ai-analysis'],
   ['Preferences', '/parent/preferences'],
   ['Account Settings', '/parent/settings'],
@@ -39,8 +39,8 @@ describe('parent sidebar navigation', () => {
     expect(links.map(([, href]) => href)).toEqual(expectedNavigation.map(([, href]) => href))
     expect(labels).toEqual(expectedNavigation.map(([label]) => label))
     expect(navMarkup.indexOf('<span>AI Analysis</span>'))
-      .toBeGreaterThan(navMarkup.indexOf('<span>Documents &amp; Forms</span>'))
-    expect(navMarkup).toContain('aria-label="Shared Tasks: Find items shared with your household. This area is not available yet."')
+      .toBeGreaterThan(navMarkup.indexOf('<span>Sources</span>'))
+    expect(navMarkup).toContain('aria-label="Action Centre: Everything that needs your attention, for the whole family, in one place."')
     expect(navMarkup).toContain('aria-label="AI Analysis: AI document analysis is not available in this version."')
   })
 
@@ -63,6 +63,7 @@ describe('parent sidebar navigation', () => {
     expect(markup).toContain('aria-expanded="false"')
     expect(markup).toContain('aria-label="Close navigation"')
     expect(markup).toContain('class="parent-signout"')
+    expect(markup.match(/<a[^>]*parent-mobile-logo[^>]*>/)[0]).toContain('href="/parent/dashboard"')
   })
 
   it('opens both legal documents from footer buttons without policy-route navigation', () => {
@@ -71,19 +72,19 @@ describe('parent sidebar navigation', () => {
 
     expect(footer).toContain('aria-haspopup="dialog"')
     expect(footer).toContain('Privacy Policy')
-    expect(footer).toContain('Terms of Service')
+    expect(footer).toContain('Terms of Use')
     expect(footer).not.toContain('href="/privacy-policy"')
     expect(footer).not.toContain('href="/terms-of-service"')
     expect(markup).toContain('aria-current="page"')
   })
 
-  it('shows a compact family privacy card without a separate action link', () => {
+  it('keeps the side menu free of the old family privacy card', () => {
     const markup = renderAtPath('/parent/dashboard')
 
-    expect(markup).toContain('Your Family Space')
-    expect(markup).toContain('Your household is protected')
-    expect(markup).toContain('Your household information is available to authorized family members.')
-    expect(markup).not.toContain('parent-sidebar-note-link')
+    expect(markup).not.toContain('Your Family Space')
+    expect(markup).not.toContain('Your household is protected')
+    expect(markup).not.toContain('Your household information is available to authorized family members.')
+    expect(markup).not.toContain('parent-sidebar-note')
     expect(markup).not.toContain('Manage family access')
   })
 })

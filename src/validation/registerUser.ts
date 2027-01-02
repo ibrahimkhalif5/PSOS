@@ -1,4 +1,4 @@
-import { isValidPassword } from './password.js';
+import { getPasswordValidationError } from './password.js';
 
 export interface RegistrationInput {
   firstName: string;
@@ -54,13 +54,8 @@ export function validateRegistrationInput(body: unknown): RegistrationValidation
   if (!firstName) errors.firstName = 'Must be a non-empty string.';
   if (!emailPattern.test(email)) errors.email = 'Must be a valid email address.';
 
-  if (typeof body.password !== 'string') {
-    errors.password = 'Must be a string between 8 and 32 characters.';
-  } else {
-    if (!isValidPassword(password)) {
-      errors.password = 'Must be between 8 and 32 characters.';
-    }
-  }
+  const passwordError = getPasswordValidationError(body.password);
+  if (passwordError) errors.password = passwordError;
 
   if (body.ageConfirmed !== true) errors.ageConfirmed = 'Must be true.';
   if (body.acceptTermsOfService !== true) {

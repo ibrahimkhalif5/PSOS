@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GmailPreferencesInput } from '../validation/gmailPreferences.js';
 import { Types } from 'mongoose';
+import { getGmailMonitoring, updateGmailMonitoring } from './gmailMonitoring.js';
+import { monitoringPolicyVersion } from './gmailEligibility.js';
+import { resolveHouseholdAccess } from './householdAccess.js';
 import {
   decryptGmailToken,
   encryptGmailToken
@@ -10,7 +14,7 @@ const {
   findMock,
   findOneMock,
   updateOneMock,
-  deleteOneMock,
+  findOneAndDeleteMock,
   labelsListMock,
   messagesListMock,
   messagesGetMock,
@@ -22,7 +26,7 @@ const {
   findMock: vi.fn(),
   findOneMock: vi.fn(),
   updateOneMock: vi.fn(),
-  deleteOneMock: vi.fn(),
+  findOneAndDeleteMock: vi.fn(),
   labelsListMock: vi.fn(),
   messagesListMock: vi.fn(),
   messagesGetMock: vi.fn(),
@@ -30,6 +34,8 @@ const {
   setCredentialsMock: vi.fn(),
   refreshAccessTokenMock: vi.fn()
 }));
+
+vi.mock('./householdAccess.js', () => ({ resolveHouseholdAccess: vi.fn() }));
 
 vi.mock('../config/env.js', () => ({
   GmailOAuthConfigurationError: class GmailOAuthConfigurationError extends Error {},
@@ -48,7 +54,7 @@ vi.mock('../models/GmailConnection.js', () => ({
     find: findMock,
     findOne: findOneMock,
     updateOne: updateOneMock,
-    deleteOne: deleteOneMock
+    findOneAndDelete: findOneAndDeleteMock
   }
 }));
 
@@ -152,6 +158,7 @@ describe('Gmail connection storage and access', () => {
     });
 
     const [, update] = findOneAndUpdateMock.mock.calls[0];
+    expect(update.$unset).toEqual({ monitoringApproval: 1, syncState: 1, reconnectReason: 1 });
     expect(update.$set.encryptedAccessToken).not.toContain('access-token');
     expect(update.$set).not.toHaveProperty('encryptedRefreshToken');
     expect(summary.email).toBe('parent@example.com');
@@ -339,7 +346,11 @@ describe('Gmail connection storage and access', () => {
         _id: new Types.ObjectId(connectionId),
         user: new Types.ObjectId(ownerId)
       },
-      { $set: { status: 'reconnect_required' } }
+      {
+        $set: { status: 'reconnect_required' },
+        $unset: { monitoringApproval: 1, syncState: 1 },
+        $inc: { monitoringRevision: 1 }
+      }
     );
   });
 
@@ -380,7 +391,7 @@ describe('Gmail connection storage and access', () => {
         _id: new Types.ObjectId(connectionId),
         user: new Types.ObjectId(ownerId)
       },
-      { $set: { status: 'reconnect_required' } }
+      { $set: { status: 'reconnect_required' }, $unset: { monitoringApproval: 1, syncState: 1 }, $inc: { monitoringRevision: 1 } }
     );
   });
 
@@ -562,7 +573,7 @@ describe('Gmail connection storage and access', () => {
         _id: new Types.ObjectId(connectionId),
         user: new Types.ObjectId(ownerId)
       },
-      { $set: { status: 'reconnect_required' } }
+      { $set: { status: 'reconnect_required' }, $unset: { monitoringApproval: 1, syncState: 1 }, $inc: { monitoringRevision: 1 } }
     );
   });
 
@@ -634,6 +645,7 @@ describe('Gmail connection storage and access', () => {
       preferences: {
         senderEmails: ['office@school.example'],
         labelIds: ['INBOX'],
+        blockedSenderEmails: [], blockedLabelIds: [], revision: 0,
         connectionStatus: 'reconnect_required'
       }
     });
@@ -665,21 +677,23 @@ describe('Gmail connection storage and access', () => {
       preferences: {
         senderEmails: ['office@school.example'],
         labelIds: ['INBOX'],
+        blockedSenderEmails: [], blockedLabelIds: [], revision: 0,
         connectionStatus: 'connected'
       }
     });
     expect(findOneAndUpdateMock).toHaveBeenCalledWith(
       {
-        _id: new Types.ObjectId(connectionId),
-        user: new Types.ObjectId(ownerId)
+        _id: new Types.ObjectId(connectionId), user: new Types.ObjectId(ownerId),
+        monitoringRevision: { $in: [0, null] }
       },
       {
         $set: {
-          senderEmails: ['office@school.example'],
-          labelIds: ['INBOX']
-        }
+          senderEmails: ['office@school.example'], labelIds: ['INBOX'],
+          blockedSenderEmails: [], blockedLabelIds: []
+        },
+        $inc: { monitoringRevision: 1 }, $unset: { monitoringApproval: 1, syncState: 1 }
       },
-      { new: true, runValidators: true }
+      expect.objectContaining({ returnDocument: 'after' as const, runValidators: true })
     );
 
     findOneMock.mockReturnValueOnce({
@@ -732,6 +746,7 @@ describe('Gmail connection storage and access', () => {
       preferences: {
         senderEmails: [],
         labelIds: [],
+        blockedSenderEmails: [], blockedLabelIds: [], revision: 0,
         connectionStatus: 'reconnect_required'
       }
     });
@@ -763,15 +778,15 @@ describe('Gmail connection storage and access', () => {
     const select = vi.fn().mockResolvedValue(
       validConnection()
     );
-    findOneMock.mockReturnValue({ select });
-    deleteOneMock.mockResolvedValue({ deletedCount: 1 });
+    findOneAndDeleteMock.mockReturnValue({ select });
 
     await expect(
       disconnectGmailConnection(ownerId, connectionId)
     ).resolves.toBe(true);
 
+    expect(select).toHaveBeenCalledBefore(revokeTokenMock);
     expect(revokeTokenMock).toHaveBeenCalledWith('refresh-token');
-    expect(deleteOneMock).toHaveBeenCalledWith({
+    expect(findOneAndDeleteMock).toHaveBeenCalledWith({
       _id: new Types.ObjectId(connectionId),
       user: new Types.ObjectId(ownerId)
     });
@@ -779,29 +794,164 @@ describe('Gmail connection storage and access', () => {
 
   it('does not revoke or remove another user’s Gmail connection', async () => {
     const select = vi.fn().mockResolvedValue(null);
-    findOneMock.mockReturnValue({ select });
+    findOneAndDeleteMock.mockReturnValue({ select });
 
     await expect(
       disconnectGmailConnection(otherUserId, connectionId)
     ).resolves.toBe(false);
 
-    expect(findOneMock).toHaveBeenCalledWith({
+    expect(findOneAndDeleteMock).toHaveBeenCalledWith({
       _id: new Types.ObjectId(connectionId),
       user: new Types.ObjectId(otherUserId)
     });
     expect(revokeTokenMock).not.toHaveBeenCalled();
-    expect(deleteOneMock).not.toHaveBeenCalled();
+
   });
 
   it('removes local access even when Google revocation fails', async () => {
     const select = vi.fn().mockResolvedValue(validConnection());
-    findOneMock.mockReturnValue({ select });
+    findOneAndDeleteMock.mockReturnValue({ select });
     revokeTokenMock.mockRejectedValue(new Error('provider failure'));
-    deleteOneMock.mockResolvedValue({ deletedCount: 1 });
 
     await expect(
       disconnectGmailConnection(ownerId, connectionId)
     ).resolves.toBe(true);
-    expect(deleteOneMock).toHaveBeenCalledTimes(1);
+    expect(findOneAndDeleteMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Gmail monitoring authorization', () => {
+  const household = { id: new Types.ObjectId().toString(), createdAt: new Date(), updatedAt: new Date() };
+  const enable = { enabled: true, monitoringApproved: true, revision: 0, policyVersion: monitoringPolicyVersion } as const;
+  const scope = {
+    senderEmails: ['office@school.example'], labelIds: ['Label_1'],
+    blockedSenderEmails: ['blocked@school.example'], blockedLabelIds: ['Label_2']
+  };
+  function read(value: unknown) {
+    findOneMock.mockReturnValueOnce({ select: vi.fn().mockResolvedValue(value) });
+  }
+
+  beforeEach(() => {
+    vi.mocked(resolveHouseholdAccess).mockResolvedValue({ role: 'owner', household });
+    labelsListMock.mockResolvedValue({ data: { labels: [
+      { id: 'Label_1', name: 'Allowed' }, { id: 'Label_2', name: 'Blocked' }
+    ] } });
+  });
+
+  it('defaults legacy accounts to disabled and limits monitoring to the signed-in mailbox owner', async () => {
+    read(storedConnection());
+    expect(await getGmailMonitoring(ownerId, connectionId)).toEqual({
+      status: 'ok', monitoring: {
+        enabled: false, revision: 0, policyVersion: monitoringPolicyVersion, approvedAt: null,
+        connectionStatus: 'connected', scope: { senderEmails: [], labelIds: [], blockedSenderEmails: [], blockedLabelIds: [] }
+      }
+    });
+    read(null);
+    read(null);
+    expect(await getGmailMonitoring(otherUserId, connectionId)).toEqual({ status: 'not-found' });
+    expect(await updateGmailMonitoring(otherUserId, connectionId, enable)).toEqual({ status: 'not-found' });
+    expect(findOneMock).toHaveBeenLastCalledWith({
+      _id: new Types.ObjectId(connectionId), user: new Types.ObjectId(otherUserId)
+    });
+    expect(resolveHouseholdAccess).not.toHaveBeenCalled();
+    expect(labelsListMock).not.toHaveBeenCalled();
+  });
+
+  it('records explicit owner approval, time, household, policy and exact scope with a conditional write', async () => {
+    read(storedConnection(scope));
+    read(validConnection());
+    findOneAndUpdateMock.mockImplementationOnce(async (_, update) =>
+      storedConnection({ ...scope, ...update.$set, monitoringRevision: 1 }));
+    const result = await updateGmailMonitoring(ownerId, connectionId, enable);
+    expect(result).toMatchObject({ status: 'ok', monitoring: { enabled: true, revision: 1, scope, approvedAt: expect.any(Date) } });
+    expect(JSON.stringify(result)).not.toContain(ownerId);
+    expect(JSON.stringify(result)).not.toContain('encrypted');
+    expect(findOneAndUpdateMock).toHaveBeenCalledWith(
+      { _id: new Types.ObjectId(connectionId), user: new Types.ObjectId(ownerId), status: 'connected',
+        monitoringRevision: { $in: [0, null] } },
+      { $inc: { monitoringRevision: 1 }, $set: { syncState: { failureCount: 0 }, monitoringApproval: {
+        ...scope, approvedBy: new Types.ObjectId(ownerId), householdId: new Types.ObjectId(household.id),
+        approvedRevision: 1, approvedAt: expect.any(Date), policyVersion: monitoringPolicyVersion
+      } } }, expect.anything());
+    expect(messagesListMock).not.toHaveBeenCalled();
+    expect(messagesGetMock).not.toHaveBeenCalled();
+  });
+
+  it('denies co-parents, missing households, empty selections, invalid grants and stale reviews', async () => {
+    for (const role of ['coparent', null] as const) {
+      vi.mocked(resolveHouseholdAccess).mockResolvedValueOnce(role ? { role, household } : null);
+      read(storedConnection(scope));
+      expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'owner-required' });
+    }
+    read(storedConnection());
+    expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'invalid-scope' });
+    read(storedConnection({ ...scope, status: 'reconnect_required' }));
+    expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'reconnect-required' });
+    read(storedConnection({ ...scope, monitoringRevision: 1 }));
+    read(storedConnection(scope));
+    expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'stale' });
+    expect(await updateGmailMonitoring(ownerId, connectionId, { ...enable, policyVersion: 'old' })).toEqual({ status: 'stale' });
+    expect(findOneAndUpdateMock).not.toHaveBeenCalled();
+    expect(labelsListMock).not.toHaveBeenCalled();
+  });
+
+  it('detects revoked sender-only access and rejects a concurrent disable during approval', async () => {
+    read(storedConnection({ senderEmails: scope.senderEmails }));
+    read(validConnection());
+    labelsListMock.mockRejectedValueOnce({ response: { status: 401 } });
+    expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'reconnect-required' });
+    expect(updateOneMock.mock.calls[0][1].$unset).toEqual({ monitoringApproval: 1, syncState: 1 });
+    read(storedConnection(scope));
+    read(validConnection());
+    findOneAndUpdateMock.mockResolvedValueOnce(null);
+    expect(await updateGmailMonitoring(ownerId, connectionId, enable)).toEqual({ status: 'stale' });
+  });
+
+  it('can disable immediately even without a household or working provider', async () => {
+    findOneAndUpdateMock.mockResolvedValueOnce(storedConnection({ ...scope, status: 'reconnect_required' }));
+    expect(await updateGmailMonitoring(ownerId, connectionId, { enabled: false }))
+      .toMatchObject({ status: 'ok', monitoring: { enabled: false, approvedAt: null } });
+    expect(findOneAndUpdateMock).toHaveBeenCalledWith(
+      { _id: new Types.ObjectId(connectionId), user: new Types.ObjectId(ownerId) },
+      { $unset: { monitoringApproval: 1, syncState: 1 }, $inc: { monitoringRevision: 1 } }, expect.anything());
+    expect(resolveHouseholdAccess).not.toHaveBeenCalled();
+    expect(labelsListMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves omitted blocks and active approval for reductions, invalidates expansions and clearing', async () => {
+    for (const [input, invalidates] of [
+      [{ senderEmails: [], labelIds: scope.labelIds }, false],
+      [{ ...scope, blockedSenderEmails: [...scope.blockedSenderEmails, 'extra@example.test'] }, false],
+      [{ ...scope, blockedSenderEmails: [] }, true],
+      [{ ...scope, blockedLabelIds: [] }, true],
+      [{ ...scope, senderEmails: ['new@example.test'] }, true],
+      [{ senderEmails: [], labelIds: [] }, true]
+    ] satisfies [GmailPreferencesInput, boolean][]) {
+      read(storedConnection({ ...scope, monitoringRevision: 2 }));
+      findOneAndUpdateMock.mockResolvedValueOnce(storedConnection({ ...scope, ...input, monitoringRevision: 3 }));
+      const result = await updateGmailPreferences(ownerId, connectionId, input);
+      expect(result).toMatchObject({ status: 'ok', preferences: { ...scope, ...input, revision: 3 } });
+      const [filter, update] = findOneAndUpdateMock.mock.calls.at(-1)!;
+      expect(filter.monitoringRevision).toBe(2);
+      expect(update.$set).toEqual({ ...scope, ...input });
+      expect(update.$inc).toEqual({ monitoringRevision: 1 });
+      expect(!!update.$unset?.monitoringApproval).toBe(invalidates);
+    }
+    expect(labelsListMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects conflicts with retained blocks and labels absent from the targeted second account', async () => {
+    read(storedConnection(scope));
+    expect(await updateGmailPreferences(ownerId, connectionId, {
+      senderEmails: scope.blockedSenderEmails, labelIds: []
+    })).toEqual({ status: 'conflict' });
+    const second = new Types.ObjectId();
+    read(storedConnection({ _id: second }));
+    read(validConnection({ _id: second }));
+    expect(await updateGmailPreferences(ownerId, second.toString(), {
+      ...scope, blockedLabelIds: ['Label_from_other_account']
+    })).toEqual({ status: 'invalid-labels' });
+    expect(findOneMock).toHaveBeenLastCalledWith({ _id: second, user: new Types.ObjectId(ownerId) });
+    expect(findOneAndUpdateMock).not.toHaveBeenCalled();
   });
 });

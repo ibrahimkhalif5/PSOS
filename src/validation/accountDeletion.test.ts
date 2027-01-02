@@ -32,6 +32,17 @@ describe('account deletion request validation', () => {
     });
   });
 
+  it.each([undefined, ''])('accepts an omitted or empty password', (currentPassword) => {
+    expect(
+      validateAccountDeletionRequestInput({
+        confirmDeletion: true,
+        scope: 'account',
+        reason: 'other',
+        ...(currentPassword === undefined ? {} : { currentPassword })
+      }).success
+    ).toBe(true);
+  });
+
   it.each([
     [{ scope: 'account', reason: 'other' }, 'confirmDeletion'],
     [
@@ -62,56 +73,6 @@ describe('account deletion request validation', () => {
     ]
   ])('rejects invalid request data', (input, field) => {
     expect(validateAccountDeletionRequestInput(input)).toMatchObject({
-      success: false,
-      errors: { [field]: expect.any(String) }
-    });
-  });
-
-  it('requires and normalizes an explanation when the reason is other', () => {
-    expect(
-      validateAccountDeletionRequestInput({
-        confirmDeletion: true,
-        scope: 'account',
-        reason: 'other',
-        explanation: '  I found another service.  '
-      })
-    ).toEqual({
-      success: true,
-      value: {
-        confirmDeletion: true,
-        scope: 'account',
-        reason: 'other',
-        explanation: 'I found another service.'
-      }
-    });
-
-    expect(
-      validateAccountDeletionRequestInput({
-        confirmDeletion: true,
-        scope: 'account',
-        reason: 'other'
-      })
-    ).toMatchObject({
-      success: false,
-      errors: { explanation: expect.any(String) }
-    });
-  });
-
-  it.each([
-    ['   ', 'explanation'],
-    ['x'.repeat(2_001), 'explanation'],
-    ['Not needed for this reason', 'explanation']
-  ])('rejects an invalid explanation (%s)', (explanation, field) => {
-    expect(
-      validateAccountDeletionRequestInput({
-        confirmDeletion: true,
-        scope: 'account',
-        reason: explanation === 'Not needed for this reason'
-          ? 'privacy_concerns'
-          : 'other',
-        explanation
-      })
-    ).toMatchObject({
       success: false,
       errors: { [field]: expect.any(String) }
     });

@@ -12,6 +12,8 @@ export interface GmailSenderSearchInput {
 export interface GmailPreferencesInput {
   senderEmails: string[];
   labelIds: string[];
+  blockedSenderEmails?: string[];
+  blockedLabelIds?: string[];
 }
 
 export type GmailValidation<T> =
@@ -94,66 +96,64 @@ export function validateGmailSenderSearchInput(
   };
 }
 
-export function validateGmailPreferencesInput(
-  body: unknown
-): GmailValidation<GmailPreferencesInput> {
-  if (!isRecord(body)) {
-    return { success: false, errors: { body: 'Must be a JSON object.' } };
-  }
-  if (
-    Object.keys(body).some(
-      (field) => field !== 'senderEmails' && field !== 'labelIds'
-    )
-  ) {
-    return {
-      success: false,
-      errors: { body: 'Unexpected fields are not allowed.' }
-    };
-  }
+// Accept one bare ASCII mailbox. Never extract an address from a display name or list.
+export function normalizeGmailMailbox(value: unknown): string | null {
+  if (typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) return null;
+  const address = value.trim();
+  const [local, domain, extra] = address.split('@');
+  if (!local || !domain || extra !== undefined || address.length > 254 || local.length > 64 ||
+      !local.split('.').every(part => /^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+$/.test(part)) ||
+      !domain.includes('.') || !domain.split('.').every(part =>
+        /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part))) return null;
+  return address.toLowerCase();
+}
 
+export function isGmailLabelId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,255}$/.test(value);
+}
+
+export function validateGmailPreferencesInput(body: unknown): GmailValidation<GmailPreferencesInput> {
+  const fields = ['senderEmails', 'labelIds', 'blockedSenderEmails', 'blockedLabelIds'] as const;
+  if (!isRecord(body) || Object.keys(body).some(field => !fields.some(key => key === field))) {
+    return { success: false, errors: { body: 'Only Gmail preference fields are allowed.' } };
+  }
+  const value: GmailPreferencesInput = { senderEmails: [], labelIds: [] };
   const errors: Record<string, string> = {};
-  const senderEmails: string[] = [];
-  const labelIds: string[] = [];
-
-  if (!Array.isArray(body.senderEmails)) {
-    errors.senderEmails = 'Must be an array of email addresses.';
-  } else if (body.senderEmails.length > MAX_GMAIL_PREFERENCE_SELECTIONS) {
-    errors.senderEmails = `Must contain no more than ${MAX_GMAIL_PREFERENCE_SELECTIONS} addresses.`;
-  } else {
-    for (const [index, value] of body.senderEmails.entries()) {
-      if (
-        typeof value !== 'string' ||
-        value.trim().length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
-      ) {
-        errors[`senderEmails[${index}]`] = 'Must be a valid email address.';
-        continue;
-      }
-      const email = value.trim().toLowerCase();
-      if (!senderEmails.includes(email)) senderEmails.push(email);
+  for (const field of fields) {
+    const input = body[field];
+    if (input === undefined && field.startsWith('blocked')) continue;
+    if (!Array.isArray(input) || input.length > MAX_GMAIL_PREFERENCE_SELECTIONS) {
+      errors[field] = `Provide an array of up to ${MAX_GMAIL_PREFERENCE_SELECTIONS} selections.`;
+      continue;
     }
-  }
-
-  if (!Array.isArray(body.labelIds)) {
-    errors.labelIds = 'Must be an array of Gmail label IDs.';
-  } else if (body.labelIds.length > MAX_GMAIL_PREFERENCE_SELECTIONS) {
-    errors.labelIds = `Must contain no more than ${MAX_GMAIL_PREFERENCE_SELECTIONS} labels.`;
-  } else {
-    for (const [index, value] of body.labelIds.entries()) {
-      if (
-        typeof value !== 'string' ||
-        value.length > 255 ||
-        !/^[A-Za-z0-9_-]+$/.test(value)
-      ) {
-        errors[`labelIds[${index}]`] = 'Must be a valid Gmail label ID.';
-        continue;
+    const selections = new Set<string>();
+    const sender = field.endsWith('Emails');
+    for (const [index, item] of input.entries()) {
+      const normalized = sender ? normalizeGmailMailbox(item) : isGmailLabelId(item) ? item : null;
+      if (!normalized) {
+        errors[`${field}[${index}]`] = sender ? 'Provide a single email address.' : 'Invalid Gmail label ID.';
+      } else {
+        selections.add(normalized);
       }
-      if (!labelIds.includes(value)) labelIds.push(value);
     }
+    value[field] = [...selections];
   }
+  if (value.blockedSenderEmails?.some(email => value.senderEmails.includes(email)) ||
+      value.blockedLabelIds?.some(id => value.labelIds.includes(id))) {
+    errors.body = 'A source cannot be both approved and blocked.';
+  }
+  return Object.keys(errors).length ? { success: false, errors } : { success: true, value };
+}
 
-  if (Object.keys(errors).length > 0) {
-    return { success: false, errors };
-  }
-  return { success: true, value: { senderEmails, labelIds } };
+export type MonitoringInput =
+  | { enabled: false }
+  | { enabled: true; monitoringApproved: true; revision: number; policyVersion: string };
+
+export function validateMonitoringInput(body: unknown): MonitoringInput | null {
+  if (!isRecord(body)) return null;
+  if (body.enabled === false && Object.keys(body).length === 1) return { enabled: false };
+  if (Object.keys(body).length !== 4 || body.enabled !== true || body.monitoringApproved !== true ||
+      typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision) || body.revision < 0 ||
+      typeof body.policyVersion !== 'string' || !body.policyVersion) return null;
+  return { enabled: true, monitoringApproved: true, revision: body.revision, policyVersion: body.policyVersion };
 }

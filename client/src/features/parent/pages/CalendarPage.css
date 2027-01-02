@@ -1,0 +1,398 @@
+/* Family calendar */
+
+/* One colour for each calendar */
+.family-calendar-page .color-0 {
+  --event-accent: #3c8f9c;
+  --event-bg: #cfe6e8;
+  --event-text: #1b4f57;
+}
+.family-calendar-page .color-1 {
+  --event-accent: #dd9f25;
+  --event-bg: #fde5b0;
+  --event-text: #5f420a;
+}
+.family-calendar-page .color-2 {
+  --event-accent: #c47b50;
+  --event-bg: #f4d9c9;
+  --event-text: #74381b;
+}
+.family-calendar-page .color-3 {
+  --event-accent: #939859;
+  --event-bg: #e2e5cb;
+  --event-text: #444c20;
+}
+.family-calendar-page .color-4 {
+  --event-accent: #8276b2;
+  --event-bg: #e2ddf0;
+  --event-text: #453c6b;
+}
+.family-calendar-page .color-5 {
+  --event-accent: #6d7a78;
+  --event-bg: #dde3e2;
+  --event-text: #3d4a48;
+}
+
+/* Top bar */
+.family-calendar-page .family-calendar-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border: 0;
+}
+.family-calendar-page .family-calendar-toolbar-date {
+  gap: 8px;
+}
+.family-calendar-page .family-calendar-toolbar-date h2 {
+  font-size: 19px;
+}
+
+/* Day, week, month, year */
+.calendar-views {
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: rgba(49, 119, 132, 0.12);
+}
+.calendar-views button {
+  min-height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: #245f68;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.calendar-views button:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+.calendar-views button[aria-pressed='true'] {
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(36, 74, 80, 0.16);
+  color: #343333;
+}
+
+/* Calendar buttons and message */
+.calendar-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.calendar-info:not(:empty) {
+  margin-bottom: 14px;
+}
+.calendar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.calendar-filter {
+  display: inline-flex;
+  min-height: 40px;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: var(--event-bg);
+  color: var(--event-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.calendar-filter-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 2px solid var(--event-accent);
+  border-radius: 50%;
+  background: var(--event-accent);
+}
+.calendar-filter:hover {
+  border-color: var(--event-accent);
+}
+.calendar-filter[aria-pressed='false'] {
+  border-color: #cdd5d3;
+  background: transparent;
+  color: #56625c;
+  text-decoration: line-through;
+}
+.calendar-filter[aria-pressed='false'] .calendar-filter-dot {
+  background: transparent;
+}
+.calendar-overlap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 15px;
+  border-radius: 20px;
+  background: var(--warning-tint);
+  color: var(--warning-red);
+  font-size: 14px;
+  font-weight: 600;
+}
+.calendar-overlap svg {
+  flex: none;
+}
+
+/* Week and day grid */
+.parent-app-shell .family-calendar-page .family-calendar-time-scroll {
+  max-height: max(380px, min(68vh, 760px));
+  background: #fff;
+}
+.family-calendar-page .family-calendar-time-view,
+.family-calendar-page .family-calendar-time-view.is-day-view {
+  min-width: 0;
+}
+.family-calendar-page .family-calendar-timeline {
+  position: relative;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+.calendar-sticky-head {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  background: #fff;
+}
+.family-calendar-page .family-calendar-hour-labels > span:first-child {
+  top: 2px;
+  transform: none;
+}
+.family-calendar-page .family-calendar-day-track.is-today {
+  background-color: #edf6f6;
+}
+.family-calendar-page .family-calendar-day-track.is-weekend {
+  background-color: #f8faf9;
+}
+
+/* Time now */
+.calendar-now-line {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: #b5532c;
+  pointer-events: none;
+}
+.family-calendar-hour-labels .calendar-now-time {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: #a34722;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+/* Events */
+.family-calendar-page .family-calendar-event {
+  border: 0;
+  border-radius: 8px;
+}
+.family-calendar-page .family-calendar-event b {
+  font-weight: 700;
+}
+.family-calendar-page .family-calendar-event.is-positioned {
+  gap: 0;
+  padding: 3px 7px;
+}
+.family-calendar-page .family-calendar-event.is-positioned small {
+  flex: none;
+  line-height: 14px;
+}
+.family-calendar-page .family-calendar-event.is-positioned b {
+  flex: none;
+  max-height: 34px;
+  line-height: 17px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Less room when two events share a column */
+.family-calendar-page .family-calendar-event.is-slim {
+  padding: 3px 4px;
+}
+.family-calendar-page .family-calendar-event.is-slim b,
+.family-calendar-page .family-calendar-event.is-slim small {
+  font-size: 11px;
+  letter-spacing: -0.2px;
+  overflow-wrap: normal;
+}
+.family-calendar-page .family-calendar-event.is-slim small {
+  flex: none;
+  white-space: nowrap;
+}
+.family-calendar-page .family-calendar-event.has-overlap {
+  box-shadow: inset 0 0 0 2px var(--warning-red);
+}
+.family-calendar-page .family-calendar-dialog-mark {
+  background: var(--event-bg);
+  color: var(--event-text);
+}
+
+/* Phone list */
+.calendar-list-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-bottom: 18px;
+}
+.calendar-list-days button {
+  display: flex;
+  min-height: 66px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #56625c;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.calendar-list-days button[aria-pressed='true'] {
+  background: rgba(49, 119, 132, 0.13);
+}
+.calendar-list-days b {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  color: #343333;
+  font-size: 15px;
+}
+.calendar-list-days .is-today b {
+  background: var(--teal-dark);
+  color: #fff;
+}
+.calendar-list-days i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.calendar-list-days i.has-events {
+  background: #317784;
+}
+/* Phone month */
+.family-calendar-page .family-calendar-month-view {
+  min-width: 0;
+}
+.calendar-month-names {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-bottom: 4px;
+  color: #56625c;
+  font-size: 13px;
+  text-align: center;
+}
+.calendar-list-days.is-month button {
+  min-height: 50px;
+}
+.calendar-list-days .is-other-month b {
+  color: #66706d;
+  font-weight: 400;
+}
+.calendar-month-dots {
+  display: flex;
+  height: 7px;
+  gap: 3px;
+}
+.calendar-month-dots i {
+  width: 7px;
+  height: 7px;
+  background: var(--event-accent);
+}
+
+/* Days in the list */
+.calendar-list section + section {
+  margin-top: 16px;
+}
+.calendar-list header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.calendar-list h3 {
+  margin: 0;
+  color: #343333;
+  font-size: 16px;
+  font-weight: 700;
+}
+.calendar-list header button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #245f68;
+  cursor: pointer;
+}
+.calendar-list header button:hover {
+  background: rgba(49, 119, 132, 0.12);
+}
+.calendar-list section p {
+  margin: 0;
+  color: #56625c;
+  font-size: 14px;
+}
+.family-calendar-page .family-calendar-event.is-row {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 11px 14px;
+  border-radius: 14px;
+}
+.family-calendar-page .family-calendar-event.is-row b {
+  font-size: 15px;
+}
+.family-calendar-page .family-calendar-event.is-row small {
+  font-size: 14px;
+}
+
+/* Keyboard focus */
+.calendar-views button:focus-visible,
+.calendar-filter:focus-visible,
+.calendar-list button:focus-visible {
+  outline: 3px solid rgba(49, 119, 132, 0.6);
+  outline-offset: 2px;
+}
+
+/* Small screens */
+.is-narrow .family-calendar-toolbar,
+.is-narrow .family-calendar-toolbar-date,
+.is-narrow .family-calendar-toolbar-actions {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.is-narrow .family-calendar-toolbar-date h2 {
+  width: 100%;
+  order: -1;
+  padding: 0;
+}
+.is-narrow .calendar-views {
+  width: 100%;
+}
+.is-narrow .calendar-views button {
+  flex: 1;
+  padding: 0 4px;
+}
+.is-narrow .family-calendar-toolbar-actions .small-parent-button {
+  flex: 1;
+}

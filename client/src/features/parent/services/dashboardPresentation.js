@@ -8,7 +8,10 @@ function formatDate(value) {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? null
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+    : new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(date)
 }
 
 export function getDashboardPresentation(dashboard, account, now = new Date()) {
@@ -19,57 +22,94 @@ export function getDashboardPresentation(dashboard, account, now = new Date()) {
   const steps = dashboard.setup?.steps ?? []
   const completeSteps = steps.filter((step) => step.status === 'complete').length
   const requiredSteps = steps.filter((step) => step.required)
-  const requiredCompleteSteps = requiredSteps.filter((step) => step.status === 'complete').length
+  const requiredCompleteSteps = requiredSteps.filter(
+    (step) => step.status === 'complete',
+  ).length
   const requiredTotalSteps = requiredSteps.length
-  const requiredSetupComplete = requiredTotalSteps > 0 && requiredCompleteSteps === requiredTotalSteps
+  const requiredSetupComplete =
+    requiredTotalSteps > 0 && requiredCompleteSteps === requiredTotalSteps
   const latestInvitation = household?.coParent?.latestInvitation
-  const displayName = account?.firstName?.trim() || dashboard.account?.displayName?.split(' ')[0]
+  const displayName =
+    account?.firstName?.trim() || dashboard.account?.displayName?.split(' ')[0]
   const hour = now.getHours()
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const greeting =
+    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
-  const householdMembers = household?.id ? [
-    {
-      name: dashboard.account?.displayName || displayName || 'Your account',
-      role: household.role ? humanize(household.role) : 'Member',
-      status: 'Active',
-      currentAccount: true,
-    },
-    {
-      name: household.role === 'coparent' ? 'Household owner' : 'Co-parent',
-      role: household.role === 'coparent' ? 'Owner' : 'Co-parent',
-      status: household.role === 'coparent'
-        ? 'Active'
-        : household.coParent?.membershipStatus === 'accepted'
-          ? 'Active'
-          : humanize(latestInvitation?.status || household.coParent?.membershipStatus || 'not_joined'),
-      currentAccount: false,
-    },
-  ] : []
+  const householdMembers = household?.id
+    ? [
+        {
+          name: dashboard.account?.displayName || displayName || 'Your account',
+          role: household.role ? humanize(household.role) : 'Member',
+          status: 'Active',
+          currentAccount: true,
+        },
+        {
+          name: household.role === 'coparent' ? 'Household owner' : 'Co-parent',
+          role: household.role === 'coparent' ? 'Owner' : 'Co-parent',
+          status:
+            household.role === 'coparent'
+              ? 'Active'
+              : household.coParent?.membershipStatus === 'accepted'
+                ? 'Active'
+                : humanize(
+                    latestInvitation?.status ||
+                      household.coParent?.membershipStatus ||
+                      'not_joined',
+                  ),
+          currentAccount: false,
+        },
+      ]
+    : []
 
   const activityItems = [
-    ...(latestInvitation ? [{
-      id: 'invitation',
-      icon: 'mail',
-      title: 'Co-parent invitation',
-      detail: `Expires ${formatDate(latestInvitation.expiresAt) || 'date unavailable'}`,
-      status: humanize(latestInvitation.status),
-      tone: latestInvitation.status === 'pending' ? 'pending' : latestInvitation.status === 'accepted' ? 'connected' : 'neutral',
-    }] : []),
+    ...(latestInvitation
+      ? [
+          {
+            id: 'invitation',
+            icon: 'mail',
+            title: 'Co-parent invitation',
+            detail: `Expires ${formatDate(latestInvitation.expiresAt) || 'date unavailable'}`,
+            status: humanize(latestInvitation.status),
+            tone:
+              latestInvitation.status === 'pending'
+                ? 'pending'
+                : latestInvitation.status === 'accepted'
+                  ? 'connected'
+                  : 'neutral',
+          },
+        ]
+      : []),
     {
       id: 'calendar',
       icon: 'calendar',
       title: 'Google Calendar',
       detail: `${calendar.connectedAccountCount} connected${calendar.reconnectRequiredCount ? ` · ${calendar.reconnectRequiredCount} need reconnecting` : ''} · ${calendar.selectedCalendarCount} calendars selected · setup ${humanize(calendar.setupStatus)}`,
-      status: calendar.reconnectRequiredCount ? 'Reconnect' : calendar.connectedAccountCount ? 'Connected' : 'Not connected',
-      tone: calendar.reconnectRequiredCount ? 'pending' : calendar.connectedAccountCount ? 'connected' : 'neutral',
+      status: calendar.reconnectRequiredCount
+        ? 'Reconnect'
+        : calendar.connectedAccountCount
+          ? 'Connected'
+          : 'Not connected',
+      tone: calendar.reconnectRequiredCount
+        ? 'pending'
+        : calendar.connectedAccountCount
+          ? 'connected'
+          : 'neutral',
     },
     {
       id: 'gmail',
       icon: 'mail',
       title: 'Gmail',
       detail: `${gmail.connectedAccountCount} connected${gmail.reconnectRequiredCount ? ` · ${gmail.reconnectRequiredCount} need reconnecting` : ''} · ${gmail.selectedSenderCount} senders · ${gmail.selectedLabelCount} labels · sources ${humanize(gmail.sourceSelectionStatus)}`,
-      status: gmail.reconnectRequiredCount ? 'Reconnect' : gmail.connectedAccountCount ? 'Connected' : 'Not connected',
-      tone: gmail.reconnectRequiredCount ? 'pending' : gmail.connectedAccountCount ? 'connected' : 'neutral',
+      status: gmail.reconnectRequiredCount
+        ? 'Reconnect'
+        : gmail.connectedAccountCount
+          ? 'Connected'
+          : 'Not connected',
+      tone: gmail.reconnectRequiredCount
+        ? 'pending'
+        : gmail.connectedAccountCount
+          ? 'connected'
+          : 'neutral',
     },
     {
       id: 'preferences',
@@ -82,9 +122,6 @@ export function getDashboardPresentation(dashboard, account, now = new Date()) {
   ]
 
   return {
-    dateLabel: new Intl.DateTimeFormat(undefined, {
-      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-    }).format(now),
     greeting,
     displayName,
     householdMembers,
@@ -101,11 +138,21 @@ export function getDashboardPresentation(dashboard, account, now = new Date()) {
       ? Math.round((requiredCompleteSteps / requiredTotalSteps) * 100)
       : 0,
     activityItems,
-    latestInvitation: latestInvitation ? { ...latestInvitation, statusLabel: humanize(latestInvitation.status) } : null,
+    latestInvitation: latestInvitation
+      ? { ...latestInvitation, statusLabel: humanize(latestInvitation.status) }
+      : null,
     householdRole: household?.role || null,
   }
 }
 
 export function getMemberInitials(value = '') {
-  return value.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') || '—'
+  return (
+    value
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('') || '—'
+  )
 }

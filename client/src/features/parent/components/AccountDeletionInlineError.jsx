@@ -1,17 +1,27 @@
-export function AccountDeletionInlineError({
-  code,
-  message,
-  household,
-}) {
+// Account deletion error
+export function AccountDeletionInlineError({ code, message, household }) {
   if (code !== 'COPARENT_ACCOUNT_DELETION_NOT_ALLOWED') {
-    return <p className="parent-form-message is-error" role="alert">{message}</p>
+    return (
+      <p className="parent-form-message is-error" role="alert">
+        {message}
+      </p>
+    )
   }
 
-  return <div className="parent-form-message is-error account-deletion-membership-error" role="alert">
-    <strong>Unable to delete your account</strong>
-    {household?.name
-      ? <p>You are currently a member of <strong>{household.name}</strong>, managed by the primary owner.</p>
-      : <p>You are currently a member of a shared household, managed by its primary owner.</p>}
-    <p>Ask the primary owner to remove your access in Family settings. Then return to Account Settings and try again.</p>
-  </div>
+  return (
+    <div
+      className="parent-form-message is-error account-deletion-membership-error"
+      role="alert"
+    >
+      <strong>You can’t delete your account yet</strong>
+      {household?.name ? (
+        <p>
+          You’re still connected to <strong>{household.name}</strong>.
+        </p>
+      ) : (
+        <p>You’re still connected to a family.</p>
+      )}
+      <p>Ask the primary parent to remove you in My Family, then try again.</p>
+    </div>
+  )
 }

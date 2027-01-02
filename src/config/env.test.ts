@@ -30,8 +30,10 @@ describe('MongoDB environment configuration', () => {
     ).toThrow('non-local MongoDB host in production');
   });
 
-  it('accepts a configured production MongoDB URI', () => {
-    const uri = 'mongodb+srv://cluster.example.test/parentsos';
+  it.each([
+    'mongodb+srv://cluster.example.test/parentsos',
+    'mongodb://first.example.test:27017,second.example.test:27017/parentsos?replicaSet=rs0'
+  ])('accepts a configured production MongoDB URI (%s)', (uri) => {
     expect(getMongoDBUri({ MONGODB_URI: uri }, 'production')).toBe(uri);
   });
 });

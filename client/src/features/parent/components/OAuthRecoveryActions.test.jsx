@@ -11,8 +11,8 @@ describe('Google authorization recovery actions', () => {
       onSkip: () => {},
     }))
 
-    expect(markup).toContain('Retry')
-    expect(markup).toContain('Skip for now')
+    expect(markup).toContain('Try again')
+    expect(markup).toContain('Not now')
   })
 
   it('omits skip when the calling flow does not allow skipping', () => {
@@ -22,7 +22,7 @@ describe('Google authorization recovery actions', () => {
       onSkip: () => {},
     }))
 
-    expect(markup).toContain('Retry')
-    expect(markup).not.toContain('Skip for now')
+    expect(markup).toContain('Try again')
+    expect(markup).not.toContain('Not now')
   })
 })

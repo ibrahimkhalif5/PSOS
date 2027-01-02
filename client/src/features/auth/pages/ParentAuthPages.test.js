@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import ParentLogin from './ParentLogin'
 import ParentRegister from './ParentRegister'
 import ForgotPassword from './ForgotPassword'
+import ResetPassword from './ResetPassword'
 
 function renderInRouter(element, initialEntry) {
   return renderToStaticMarkup(createElement(
@@ -60,10 +61,10 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('Continue with Google')
     expect(markup).toContain('class="google-authentication"')
     expect(markup).not.toContain('aria-haspopup="dialog"')
-    expect(markup).toContain('Continue with Apple')
+    expect(markup).toContain('Continue with Microsoft')
+    expect(markup).not.toContain('Apple')
     expect(markup).toContain('parent-social-google-wrap')
-    expect(markup).toContain('parent-social-apple')
-    expect(markup).toContain('disabled="" title="Apple sign-in is not available yet."')
+    expect(markup).toContain('parent-social-microsoft')
     expect(markup).not.toContain('VITE_GOOGLE_CLIENT_ID')
     expect(markup).toContain('OR SIGN UP WITH')
     expect(markup).toContain('Already have an account?')
@@ -88,7 +89,7 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('Your family space is ready when you are.')
     expect(markup).toContain('Continue with Google')
     expect(markup).toContain('class="google-authentication"')
-    expect(markup).not.toContain('Continue with Apple')
+    expect(markup).toContain('Continue with Microsoft')
     expect(markup).not.toContain('VITE_GOOGLE_CLIENT_ID')
     expect(markup).toContain('parent-auth-divider')
     expect(markup).toContain('autoComplete="email"')
@@ -118,7 +119,7 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('Sign in again to verify your identity before deleting your account.')
     expect(markup).toContain('Your selected option and reason will be kept.')
     expect(markup).toContain('Continue with Google')
-    expect(markup).not.toContain('Checking your ParentSOS session')
+    expect(markup).not.toContain('Checking your ParentsOS session')
   })
 
   it('returns from Forgot Password to the validated source page when supplied', () => {
@@ -130,10 +131,21 @@ describe('parent authentication pages', () => {
     expect(markup).toContain('href="/parent/settings"')
     expect(markup).toContain('Back to Account Settings')
     expect(markup).toContain('Forgot your password?')
-    expect(markup).toContain('parent-field-icon"')
+    expect(markup).toContain('value="parent@example.test"')
     expect(markup).toContain('Send reset link')
-    expect(markup).toContain('Forgot your password?')
-    expect(markup).toContain('parent-field-icon"')
-    expect(markup).toContain('Send reset link')
+    expect(markup).toContain('We email you a link')
+  })
+
+  it('offers a new link when a reset link is missing or broken, and the password form when it is complete', () => {
+    const broken = renderInRouter(createElement(ResetPassword), { pathname: '/reset-password' })
+    expect(broken).toContain('This link no longer works')
+    expect(broken).toContain('href="/forgot-password"')
+    expect(broken).not.toContain('type="password"')
+
+    const complete = renderInRouter(createElement(ResetPassword), { pathname: '/reset-password', search: `?token=${'a'.repeat(43)}` })
+    expect(complete).toContain('Choose a new password')
+    expect(complete.match(/type="password"/g)).toHaveLength(2)
+    for (const rule of ['8 to 32 characters', 'A letter', 'A number', 'A special character, like !']) expect(complete).toContain(rule)
+    expect(complete).not.toContain('is-met')
   })
 })

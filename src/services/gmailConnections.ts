@@ -8,13 +8,13 @@ import {
 import { logger } from '../lib/logger.js';
 import {
   GmailConnectionModel,
-  type GmailConnection,
-  type GmailConnectionStatus
+  type GmailConnection, type GmailScope, type GmailConnectionStatus
 } from '../models/GmailConnection.js';
 import type {
   GmailPreferencesInput,
   GmailSenderSearchInput
 } from '../validation/gmailPreferences.js';
+import { expandsAccess, gmailScope, hasSelections } from './gmailEligibility.js';
 import { decryptGmailToken, encryptGmailToken } from './gmailTokenEncryption.js';
 import {
   GoogleOAuthClientRejectedError,
@@ -107,6 +107,8 @@ export async function saveGmailAuthorization(
 
   const update = {
     $set: set,
+    $unset: { monitoringApproval: 1, syncState: 1, reconnectReason: 1 },
+    $inc: { monitoringRevision: 1 },
     $setOnInsert: {
       user: new Types.ObjectId(userId),
       email
@@ -114,7 +116,7 @@ export async function saveGmailAuthorization(
   };
 
   const options = {
-    new: true,
+    returnDocument: 'after' as const,
     upsert: true,
     runValidators: true,
     setDefaultsOnInsert: true
@@ -171,7 +173,7 @@ export async function listGmailConnections(
   return connections.map((connection) => toSummary(connection));
 }
 
-function isAuthorizationFailure(error: unknown): boolean {
+export function isAuthorizationFailure(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const value = error as {
     code?: unknown;
@@ -179,20 +181,28 @@ function isAuthorizationFailure(error: unknown): boolean {
   };
   return (
     value.response?.status === 401 ||
+    value.response?.status === 403 ||
+    value.code === 401 || value.code === 403 ||
     value.code === 'invalid_grant' ||
     value.response?.data?.error === 'invalid_grant' ||
     error instanceof GoogleOAuthReconnectRequiredError
   );
 }
 
+// Interactive label and sender reads keep the connection on a plain permission error.
+function needsReconnect(error: unknown): boolean {
+  return getProviderErrorDetails(error).status !== 403 && isAuthorizationFailure(error);
+}
+
 const rateLimitReasons = [
   'rateLimitExceeded',
   'userRateLimitExceeded',
   'quotaExceeded',
+  'RESOURCE_EXHAUSTED',
   'dailyLimitExceeded'
 ];
 
-function getProviderErrorDetails(error: unknown): {
+export function getProviderErrorDetails(error: unknown): {
   status?: number;
   reasons: string[];
 } {
@@ -210,7 +220,7 @@ function getProviderErrorDetails(error: unknown): {
   const status =
     typeof value.response?.status === 'number'
       ? value.response.status
-      : undefined;
+      : typeof value.code === 'number' ? value.code : undefined;
   const errorBody = value.response?.data?.error;
   const nestedErrors =
     typeof errorBody === 'object' &&
@@ -231,10 +241,12 @@ function getProviderErrorDetails(error: unknown): {
   ) {
     reasons.push(value.code);
   }
+  if (typeof errorBody === 'object' && errorBody !== null && 'status' in errorBody &&
+      errorBody.status === 'RESOURCE_EXHAUSTED') reasons.push(errorBody.status);
   return { status, reasons };
 }
 
-function isRateLimitFailure(error: unknown): boolean {
+export function isRateLimitFailure(error: unknown): boolean {
   const details = getProviderErrorDetails(error);
   return (
     details.status === 429 ||
@@ -250,7 +262,7 @@ function isMissingMessage(error: unknown): boolean {
   return getProviderErrorDetails(error).status === 404;
 }
 
-function decodeMimeEncodedWords(value: string): string {
+export function decodeMimeEncodedWords(value: string): string {
   const encodings: Record<string, BufferEncoding> = {
     'utf-8': 'utf8',
     utf8: 'utf8',
@@ -385,6 +397,18 @@ async function configureGmailOAuthClient(
   }
 }
 
+export function authenticatedGmailClient(connection: GmailConnection) {
+  const oauthClient: OAuth2Client = createOAuthClient();
+  oauthClient.setCredentials({
+    access_token: decryptGmailToken(connection.encryptedAccessToken),
+    refresh_token: connection.encryptedRefreshToken
+      ? decryptGmailToken(connection.encryptedRefreshToken)
+      : undefined,
+    expiry_date: connection.accessTokenExpiresAt?.getTime()
+  });
+  return { auth: oauthClient, gmail: google.gmail({ version: 'v1', auth: oauthClient }) };
+}
+
 export async function getGmailLabels(
   userId: string,
   connectionId: string
@@ -425,10 +449,11 @@ export async function getGmailLabels(
     if (isRateLimitFailure(error)) {
       return { status: 'rate-limited' };
     }
-    if (isAuthorizationFailure(error)) {
+    if (needsReconnect(error)) {
       await GmailConnectionModel.updateOne(
         { _id: connection._id, user: connection.user },
-        { $set: { status: 'reconnect_required' } }
+        { $set: { status: 'reconnect_required' }, $unset: { monitoringApproval: 1, syncState: 1 },
+          $inc: { monitoringRevision: 1 } }
       );
       return { status: 'reconnect-required' };
     }
@@ -553,10 +578,11 @@ export async function getGmailSenders(
     if (input.pageToken && isInvalidPageToken(error)) {
       return { status: 'invalid-page-token' };
     }
-    if (isAuthorizationFailure(error)) {
+    if (needsReconnect(error)) {
       await GmailConnectionModel.updateOne(
         { _id: connection._id, user: connection.user },
-        { $set: { status: 'reconnect_required' } }
+        { $set: { status: 'reconnect_required' }, $unset: { monitoringApproval: 1, syncState: 1 },
+          $inc: { monitoringRevision: 1 } }
       );
       return { status: 'reconnect-required' };
     }
@@ -565,118 +591,99 @@ export async function getGmailSenders(
   }
 }
 
-export interface GmailPreferences {
-  senderEmails: string[];
-  labelIds: string[];
+export interface GmailPreferences extends GmailScope {
   connectionStatus: GmailConnectionStatus;
+  revision: number;
+}
+
+export type LabelCheckFailure = 'not-found' | 'reconnect-required' | 'rate-limited' |
+  'invalid-labels' | 'provider-error';
+
+export async function verifyGmailLabels(
+  userId: string, connectionId: string, ids: string[]
+): Promise<LabelCheckFailure | null> {
+  const result = await getGmailLabels(userId, connectionId);
+  if (result.status !== 'ok') return result.status;
+  const available = new Set(result.labels.map(label => label.id));
+  return ids.every(id => available.has(id)) ? null : 'invalid-labels';
+}
+
+export function ownedGmailFilter(userId: string, connectionId: string) {
+  if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(connectionId)) return null;
+  return { _id: new Types.ObjectId(connectionId), user: new Types.ObjectId(userId) };
+}
+
+// An absent revision on pre-KAN-83 records is revision zero.
+export function matchRevision(revision: number) {
+  return revision === 0 ? { $in: [0, null] } : revision;
+}
+
+const preferenceFields =
+  'status senderEmails labelIds blockedSenderEmails blockedLabelIds monitoringRevision';
+
+function toPreferences(connection: GmailConnection): GmailPreferences {
+  return {
+    ...gmailScope(connection), connectionStatus: connection.status,
+    revision: connection.monitoringRevision ?? 0
+  };
+}
+
+export async function getGmailPreferences(userId: string, connectionId: string) {
+  const filter = ownedGmailFilter(userId, connectionId);
+  if (!filter) return { status: 'not-found' } as const;
+  const connection = await GmailConnectionModel.findOne(filter).select(preferenceFields).lean().exec();
+  if (!connection) return { status: 'not-found' } as const;
+  return { status: 'ok', preferences: toPreferences(connection) } as const;
 }
 
 export type GmailPreferencesResult =
-  | { status: 'not-found' }
-  | { status: 'reconnect-required' }
-  | { status: 'rate-limited' }
-  | { status: 'invalid-labels' }
-  | { status: 'provider-error' }
+  | { status: LabelCheckFailure | 'conflict' | 'stale' }
   | { status: 'ok'; preferences: GmailPreferences };
-
-export type GmailPreferencesReadResult =
-  | { status: 'not-found' }
-  | { status: 'ok'; preferences: GmailPreferences };
-
-function toPreferences(connection: {
-  senderEmails?: string[];
-  labelIds?: string[];
-  status: GmailConnectionStatus;
-}): GmailPreferences {
-  return {
-    senderEmails: connection.senderEmails ?? [],
-    labelIds: connection.labelIds ?? [],
-    connectionStatus: connection.status
-  };
-}
-
-export async function getGmailPreferences(
-  userId: string,
-  connectionId: string
-): Promise<GmailPreferencesReadResult> {
-  if (
-    !Types.ObjectId.isValid(userId) ||
-    !Types.ObjectId.isValid(connectionId)
-  ) {
-    return { status: 'not-found' };
-  }
-
-  const connection = await GmailConnectionModel.findOne({
-    _id: new Types.ObjectId(connectionId),
-    user: new Types.ObjectId(userId)
-  })
-    .select('senderEmails labelIds status')
-    .lean()
-    .exec();
-  if (!connection) return { status: 'not-found' };
-  return { status: 'ok', preferences: toPreferences(connection) };
-}
 
 export async function updateGmailPreferences(
-  userId: string,
-  connectionId: string,
-  input: GmailPreferencesInput
+  userId: string, connectionId: string, input: GmailPreferencesInput
 ): Promise<GmailPreferencesResult> {
-  if (
-    !Types.ObjectId.isValid(userId) ||
-    !Types.ObjectId.isValid(connectionId)
-  ) {
-    return { status: 'not-found' };
-  }
-
-  const connectionFilter = {
-    _id: new Types.ObjectId(connectionId),
-    user: new Types.ObjectId(userId)
-  };
-  const connection = await GmailConnectionModel.findOne(connectionFilter).select(
-    'status'
-  );
+  const filter = ownedGmailFilter(userId, connectionId);
+  if (!filter) return { status: 'not-found' };
+  const connection = await GmailConnectionModel.findOne(filter).select(preferenceFields);
   if (!connection) return { status: 'not-found' };
 
-  if (input.labelIds.length > 0) {
-    const labels = await getGmailLabels(userId, connectionId);
-    if (labels.status === 'not-found') return { status: 'not-found' };
-    if (labels.status === 'reconnect-required') {
-      return { status: 'reconnect-required' };
-    }
-    if (labels.status === 'rate-limited') return { status: 'rate-limited' };
-    if (labels.status === 'provider-error') return { status: 'provider-error' };
-    const availableLabelIds = new Set(labels.labels.map((label) => label.id));
-    if (input.labelIds.some((labelId) => !availableLabelIds.has(labelId))) {
-      return { status: 'invalid-labels' };
-    }
+  const previous = gmailScope(connection);
+  // Omitted block lists from legacy clients retain their current values.
+  const next = { ...previous, ...input };
+  if (next.blockedSenderEmails.some(email => next.senderEmails.includes(email)) ||
+      next.blockedLabelIds.some(id => next.labelIds.includes(id))) return { status: 'conflict' };
+
+  // A repeated save must not hide previously discovered Sources or reset a live cursor.
+  if (hasSelections(previous) && !expandsAccess(previous, next) && !expandsAccess(next, previous)) {
+    return { status: 'ok', preferences: toPreferences(connection) };
   }
 
+  const newLabels = [...next.labelIds, ...next.blockedLabelIds].filter(id =>
+    !previous.labelIds.includes(id) && !previous.blockedLabelIds.includes(id));
+  if (newLabels.length) {
+    const failure = await verifyGmailLabels(userId, connectionId, newLabels);
+    if (failure) return { status: failure };
+  }
+
+  const invalidate = !hasSelections(next) || expandsAccess(previous, next);
   const updated = await GmailConnectionModel.findOneAndUpdate(
-    connectionFilter,
+    { ...filter, monitoringRevision: matchRevision(connection.monitoringRevision ?? 0) },
     {
-      $set: {
-        senderEmails: input.senderEmails,
-        labelIds: input.labelIds
+      $set: next, $inc: { monitoringRevision: 1 },
+      $unset: invalidate ? { monitoringApproval: 1, syncState: 1 } : {
+        'syncState.cursor': 1, 'syncState.lease': 1, 'syncState.counts': 1,
+        'syncState.hasMore': 1, 'syncState.lastFailure': 1, 'syncState.trigger': 1,
+        'syncState.paused': 1, 'syncState.nextRunAt': 1
       }
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after' as const, runValidators: true, projection: preferenceFields }
   );
-  if (!updated) return { status: 'not-found' };
+  if (!updated) return { status: 'stale' };
   return { status: 'ok', preferences: toPreferences(updated) };
 }
 
-export function matchesGmailMonitoringPreferences(
-  preferences: Pick<GmailPreferencesInput, 'senderEmails' | 'labelIds'>,
-  senderEmail: string,
-  messageLabelIds: readonly string[]
-): boolean {
-  const normalizedSender = senderEmail.trim().toLowerCase();
-  return (
-    preferences.senderEmails.includes(normalizedSender) ||
-    preferences.labelIds.some((labelId) => messageLabelIds.includes(labelId))
-  );
-}
+export { matchesGmailMonitoringPreferences } from './gmailEligibility.js';
 
 export async function disconnectGmailConnection(
   userId: string,
@@ -689,7 +696,7 @@ export async function disconnectGmailConnection(
     return false;
   }
 
-  const connection = await GmailConnectionModel.findOne({
+  const connection = await GmailConnectionModel.findOneAndDelete({
     _id: new Types.ObjectId(connectionId),
     user: new Types.ObjectId(userId)
   }).select('+encryptedAccessToken +encryptedRefreshToken');
@@ -706,10 +713,6 @@ export async function disconnectGmailConnection(
     revocationFailed = true;
   }
 
-  await GmailConnectionModel.deleteOne({
-    _id: connection._id,
-    user: connection.user
-  });
   if (revocationFailed) {
     logger.warn('Google authorization revocation failed during disconnect');
   }

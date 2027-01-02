@@ -24,7 +24,7 @@ describe('Google OAuth user-facing errors', () => {
     ['gmail', 'GMAIL_TOKEN_VALIDATION_FAILED', 'usable Gmail authorization token'],
     ['gmail', 'GMAIL_PROFILE_LOOKUP_FAILED', 'account profile'],
     ['calendar', 'CALENDAR_CONNECTION_SAVE_FAILED', 'could not save the connection'],
-    ['gmail', 'GMAIL_ACCOUNT_ALREADY_LINKED', 'different ParentSOS account'],
+    ['gmail', 'GMAIL_ACCOUNT_ALREADY_LINKED', 'different ParentsOS account'],
     ['calendar', 'CALENDAR_SESSION_PERSISTENCE_FAILED', 'secure authorization session']
   ])('explains %s callback failure %s without provider internals', (provider, code, text) => {
     const message = getOAuthCallbackFailureMessage(provider, { code })
@@ -34,11 +34,11 @@ describe('Google OAuth user-facing errors', () => {
 
   it('explains incremental Calendar write consent outcomes', () => {
     expect(getOAuthCallbackFailureMessage('calendar', { code: 'CALENDAR_WRITE_SCOPE_MISSING' }))
-      .toContain('event changes were not enabled')
+      .toContain('Calendar changes are not allowed yet')
     expect(getOAuthCallbackFailureMessage('calendar', { code: 'CALENDAR_WRITE_AUTHORIZATION_CANCELLED' }))
-      .toContain('was not approved')
+      .toContain('nothing was changed')
     expect(getOAuthPopupClosedMessage('calendar', true, 'write'))
-      .toContain('event changes were not enabled')
+      .toContain('calendar changes are not allowed yet')
   })
 
   it('distinguishes a closed authorization popup from a timeout', () => {
